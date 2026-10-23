@@ -1,0 +1,72 @@
+#app {
+  height: 100dvh;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+}
+.shell {
+  width: 100%; max-width: 1240px;
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* sidebar */
+.sidebar {
+  display: flex; flex-direction: column;
+  border-right: 1px solid var(--border);
+  background: var(--panel-2);
+  min-height: 0;
+}
+.side-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 18px 16px 14px 18px;
+}
+.me { flex: 1; min-width: 0; }
+.me-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.status::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--faint);
+}
+.status.online::before { background: var(--ok); box-shadow: 0 0 0 3px rgba(47, 182, 124, 0.18); }
+.section-label {
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--faint);
+  padding: 8px 20px 6px;
+}
+.convos { list-style: none; margin: 0; padding: 0 8px 12px; overflow-y: auto; flex: 1; }
+.convo {
+  width: 100%;
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  text-align: left;
+  transition: background 0.15s;
+}
+.convo:hover { background: var(--hover); }
+.convo.active { background: var(--accent-soft); }
+.convo .meta { flex: 1; min-width: 0; }
+.row { display: flex; align-items: baseline; gap: 8px; }
+.convo .name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.convo .when { font-size: 12px; color: var(--faint); flex: none; }
+.convo .preview {
+  flex: 1; font-size: 13.5px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.convo.unread .name, .convo.unread .preview { color: var(--text); font-weight: 650; }
+.convo.unread .when { color: var(--accent); font-weight: 600; }
+.badge {
+  min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 10px;
+  color: white; font-size: 11.5px; font-weight: 700;
+  display: grid; place-items: center;
+  flex: none;
+}
+.side-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 32px 24px; }
+

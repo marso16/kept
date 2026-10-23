@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Messages</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c6cff'/%3E%3Cstop offset='1' stop-color='%23c063f5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M9 11.5A3.5 3.5 0 0 1 12.5 8h7A3.5 3.5 0 0 1 23 11.5v5a3.5 3.5 0 0 1-3.5 3.5H15l-4 3.5V20a3.5 3.5 0 0 1-2-3.2z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/auth.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/chat.css">
+<link rel="stylesheet" href="css/modal.css">
+<link rel="stylesheet" href="css/responsive.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+
+<section id="auth" hidden>
+  <form class="auth-card" id="auth-form" novalidate>
+    <div class="logo gradient">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg>
+    </div>
+    <h1 id="auth-title">Welcome back</h1>
+    <p class="sub" id="auth-sub">Sign in to pick up where you left off.</p>
+    <div class="segmented" id="mode" data-mode="login" role="tablist">
+      <span class="thumb"></span>
+      <button type="button" role="tab" data-mode="login" aria-selected="true">Sign in</button>
+      <button type="button" role="tab" data-mode="register" aria-selected="false">Create account</button>
+    </div>
+    <label class="field"><span>Username</span>
+      <input class="input" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    </label>
+    <label class="field"><span>Password</span>
+      <input class="input" id="password" type="password" autocomplete="current-password" required>
+    </label>
+    <p class="hint" id="auth-hint" hidden>3–32 letters, digits or _ · password at least 8 characters</p>
+    <p class="error" id="auth-error" role="alert"></p>
+    <button class="primary gradient" id="auth-submit">Sign in</button>
+  </form>
+</section>
+
+<section id="app" hidden>
+  <div class="shell" id="shell">
+    <aside class="sidebar">
+      <header class="side-head">
+        <div class="avatar sm" id="me-avatar"></div>
+        <div class="me">
+          <div class="me-name" id="me-name"></div>
+          <div class="status" id="status">Connecting…</div>
+        </div>
+        <button class="icon-btn" id="logout" title="Sign out" aria-label="Sign out">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+        <button class="icon-btn solid gradient" id="new-chat" title="New chat" aria-label="New chat">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </header>
+      <div class="search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input class="input" id="search" placeholder="Search conversations" autocomplete="off">
+      </div>
+      <div class="section-label">Messages</div>
+      <ul class="convos" id="convos"></ul>
+    </aside>
+
+    <main class="main">
+      <div class="placeholder" id="placeholder">
+        <div>
+          <div class="art gradient">
+            <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/></svg>
+          </div>
+          <h2>Your messages</h2>
+          <p>Pick a conversation, or start a new one.</p>
+          <button class="ghost" id="placeholder-new">Start a conversation</button>
+        </div>
+      </div>
+
+      <div class="chat" id="chat" hidden>
+        <header class="chat-head">
+          <button class="icon-btn back" id="back" aria-label="Back">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div class="avatar sm" id="chat-avatar"></div>
+          <div class="who">
+            <div class="title" id="chat-name"></div>
+            <div class="subtitle">Direct message</div>
+          </div>
+          <span class="pill" id="offline" hidden>Reconnecting</span>
+        </header>
+        <div class="messages" id="messages" aria-live="polite"></div>
+        <form class="composer" id="composer">
+          <div class="composer-box">
+            <textarea id="input" rows="1" placeholder="Write a message…" maxlength="4000"></textarea>
+            <button class="send gradient" id="send" disabled aria-label="Send">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+</section>
+
+<div class="backdrop" id="picker" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="modal-head">
+      <h3 id="picker-title">New conversation</h3>
+      <button class="icon-btn" id="picker-close" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input class="input" id="picker-search" placeholder="Find people" autocomplete="off">
+    </div>
+    <ul class="people" id="people"></ul>
+  </div>
+</div>
+</body>
+</html>
