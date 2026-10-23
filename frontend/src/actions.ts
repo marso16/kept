@@ -1,0 +1,615 @@
+// Everything the UI can do. Components call these; these talk to the server and the store.
+
+import { ApiError, api, fetchBlob, setToken, setUnauthorizedHandler } from "./api";
+import { clearFiles } from "./files";
+import { disablePush, registerServiceWorker } from "./push";
+import { openSocket } from "./socket";
+import {
+  type Chat,
+  chatOf,
+  convoTitle,
+  getState,
+  initialState,
+  mergeMessages,
+  saveSession,
+  setState,
+} from "./store";
+import type { Conversation, Message, ServerEvent } from "./types";
+
+const PAGE = 50;
+let socket: ReturnType<typeof openSocket> | null = null;
+let toastId = 0;
+
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function toast(text: string) {
+  const id = ++toastId;
+  setState((s) => ({ toasts: [...s.toasts, { id, text }] }));
+  setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 4000);
+}
+
+const me = () => getState().session?.username;
+
+function without<K extends string | number, T>(record: Record<K, T>, key: K): Record<K, T> {
+  const copy = { ...record };
+  delete copy[key];
+  return copy;
+}
+
+// ---------- session ----------
+
+export async function signIn(mode: "login" | "register", username: string, password: string) {
+  const res = mode === "login" ? await api.login(username, password) : await api.register(username, password);
+  const session = { token: res.token, username: res.username };
+  saveSession(session);
+  setState({ session });
+  start();
+}
+
+/** Connects a restored or new session: loads data and opens the live socket. */
+export function start() {
+  const { session } = getState();
+  if (!session) return;
+  setToken(session.token);
+  registerServiceWorker(openFromUrl);
+  // A notification click may have opened us on /?c=<chat> or /?panel=contacts.
+  void refreshAll().then(() => openFromUrl(location.href));
+  socket?.close();
+  socket = openSocket({
+    ticket: async () => (await api.wsTicket()).ticket,
+    onEvent,
+    onStatus: (online) => setState({ online }),
+    onReconnect: () => void refreshAll(true),
+    shouldReconnect: async () => {
+      try {
+        await api.me();
+        return true;
+      } catch (e) {
+        // 401 already signed us out; anything else (server down) is worth retrying.
+        return !(e instanceof ApiError && e.status === 401);
+      }
+    },
+  });
+}
+
+export function signOut(callServer = true) {
+  // Stop this device's notifications first, then end the session, using the
+  // token captured here (it is cleared below).
+  const session = getState().session?.token ?? null;
+  void (async () => {
+    await disablePush(callServer ? session : null).catch(() => {});
+    if (callServer && session) await api.logoutAs(session).catch(() => {});
+  })();
+  readSent = {};
+  typingSent = {};
+  clearFiles();
+  socket?.close();
+  socket = null;
+  setToken(null);
+  saveSession(null);
+  setState({ ...initialState(), session: null, pendingInvite: null });
+}
+
+setUnauthorizedHandler(() => signOut(false));
+
+/** Handles links from notifications: /?c=<conversation id> or /?panel=contacts. */
+export function openFromUrl(href: string) {
+  const url = new URL(href, location.origin);
+  const chat = Number(url.searchParams.get("c"));
+  const panel = url.searchParams.get("panel");
+  if (!chat && !panel) return;
+  if (url.pathname === location.pathname) history.replaceState(null, "", location.pathname);
+  if (chat) void openChat(chat);
+  else if (panel === "contacts" || panel === "profile" || panel === "chats" || panel === "reports") {
+    setState({ panel, current: null });
+  }
+}
+
+/** Loads profile, contacts and conversations. With `resync`, also catches up the open chat. */
+async function refreshAll(resync = false) {
+  try {
+    const [profile, contacts, list] = await Promise.all([api.me(), api.contacts(), api.conversations()]);
+    const convos: Record<number, Conversation> = {};
+    for (const c of list) convos[c.id] = c;
+    setState({ profile, contacts, convos });
+    const id = getState().current;
+    if (resync && id !== null) {
+      const msgs = await api.history(id, undefined, PAGE);
+      updateChat(id, (c) => ({ ...c, messages: mergeMessages(c.messages, msgs) }));
+      markRead(id);
+    }
+  } catch (e) {
+    if (getState().session) toast(errorText(e));
+  }
+}
+
+/** Fetches one conversation again; drops it if we are no longer in it. */
+async function refreshConvo(id: number) {
+  try {
+    const convo = await api.conversation(id);
+    setState((s) => ({ convos: { ...s.convos, [id]: convo } }));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) forget(id);
+  }
+}
+
+function forget(id: number) {
+  setState((s) => ({
+    convos: without(s.convos, id),
+    chats: without(s.chats, id),
+    typing: without(s.typing, id),
+    current: s.current === id ? null : s.current,
+  }));
+}
+
+// ---------- live events ----------
+
+function onEvent(event: ServerEvent) {
+  switch (event.type) {
+    case "message":
+      receive(event);
+      break;
+    case "message_updated":
+      applyUpdate(event);
+      break;
+    case "error":
+      toast(event.message);
+      break;
+    case "contact_request":
+      toast(`${event.from} wants to connect with you`);
+      void refreshContacts();
+      break;
+    case "contact_accepted":
+      toast(`You and ${event.username} are now contacts`);
+      void refreshContacts();
+      break;
+    case "contacts_changed":
+      void refreshContacts();
+      break;
+    case "typing":
+      showTyping(event.conversation_id, event.from);
+      break;
+    case "read":
+      onRead(event.conversation_id, event.reader, event.last_read_id);
+      break;
+    case "conversation_changed":
+      void refreshConvo(event.id);
+      break;
+    case "conversation_removed": {
+      const convo = getState().convos[event.id];
+      if (convo) toast(`You are no longer in ${convoTitle(convo, me())}`);
+      forget(event.id);
+      break;
+    }
+    case "signed_out":
+      signOut(false);
+      toast("You were signed out on this device from another device.");
+      break;
+    case "presence":
+      setState((s) => ({
+        contacts: {
+          ...s.contacts,
+          contacts: s.contacts.contacts.map((c) =>
+            c.username === event.username ? { ...c, presence: event.presence } : c,
+          ),
+        },
+      }));
+      break;
+  }
+}
+
+function receive(m: Message) {
+  const s = getState();
+  const id = m.conversation_id;
+  const convo = s.convos[id];
+  const chat = chatOf(s, id);
+  const messages = mergeMessages(chat.messages, [m]);
+  if (messages === chat.messages) return; // already have it
+  const incoming = m.from !== me();
+  const viewing = s.current === id && !document.hidden;
+  setState({
+    chats: { ...s.chats, [id]: { ...chat, messages } },
+    convos: convo
+      ? {
+          ...s.convos,
+          [id]: {
+            ...convo,
+            last_message: !convo.last_message || m.id >= convo.last_message.id ? m : convo.last_message,
+            unread: convo.unread + (incoming && !viewing ? 1 : 0),
+          },
+        }
+      : s.convos,
+    // A message from someone ends their typing indicator.
+    typing: incoming && s.typing[id] ? { ...s.typing, [id]: without(s.typing[id], m.from) } : s.typing,
+  });
+  // A message in a conversation we have not seen yet (a new group or chat).
+  if (!convo) void refreshConvo(id);
+  if (incoming && viewing) markRead(id);
+}
+
+/** Replaces an edited or deleted message, and refreshes replies that quote it. */
+function applyUpdate(m: Message) {
+  const id = m.conversation_id;
+  setState((s) => {
+    const chat = chatOf(s, id);
+    const messages = chat.messages.map((x) => {
+      if (x.id === m.id) return m;
+      if (x.reply_to?.id === m.id) {
+        return { ...x, reply_to: { ...x.reply_to, deleted: m.deleted, body: m.deleted ? "" : m.body.slice(0, 160) } };
+      }
+      return x;
+    });
+    const convo = s.convos[id];
+    return {
+      chats: { ...s.chats, [id]: { ...chat, messages } },
+      convos: convo?.last_message?.id === m.id ? { ...s.convos, [id]: { ...convo, last_message: m } } : s.convos,
+    };
+  });
+}
+
+const TYPING_MS = 5000;
+
+function showTyping(id: number, from: string) {
+  setState((s) => ({ typing: { ...s.typing, [id]: { ...s.typing[id], [from]: Date.now() + TYPING_MS } } }));
+  setTimeout(() => {
+    const until = getState().typing[id]?.[from];
+    if (until && until <= Date.now()) {
+      setState((s) => ({ typing: { ...s.typing, [id]: without(s.typing[id] ?? {}, from) } }));
+    }
+  }, TYPING_MS + 50);
+}
+
+/** `reader` read conversation `id` up to `lastReadId`. */
+function onRead(id: number, reader: string, lastReadId: number) {
+  setState((s) => {
+    const convo = s.convos[id];
+    if (!convo) return {};
+    const members = convo.members.map((m) =>
+      m.username === reader && m.last_read_id < lastReadId ? { ...m, last_read_id: lastReadId } : m,
+    );
+    let unread = convo.unread;
+    if (reader === me()) {
+      // Read on another of my devices (or echoed back from this one).
+      const chat = s.chats[id];
+      unread = chat?.loaded
+        ? chat.messages.filter((m) => m.from !== reader && !m.deleted && m.id > lastReadId).length
+        : convo.last_message && convo.last_message.id <= lastReadId
+          ? 0
+          : convo.unread;
+    }
+    return { convos: { ...s.convos, [id]: { ...convo, members, unread } } };
+  });
+}
+
+document.addEventListener("visibilitychange", () => {
+  const id = getState().current;
+  if (!document.hidden && id !== null) markRead(id);
+});
+
+// ---------- chats ----------
+
+function updateChat(id: number, fn: (c: Chat) => Chat) {
+  setState((s) => ({ chats: { ...s.chats, [id]: fn(chatOf(s, id)) } }));
+}
+
+/** Highest id already reported as read, per conversation, so the same mark is not sent twice. */
+let readSent: Record<number, number> = {};
+
+/** Clears unread here and tells the server (which syncs other devices and sends receipts). */
+export function markRead(id: number) {
+  const s = getState();
+  const convo = s.convos[id];
+  if (convo?.unread) setState({ convos: { ...s.convos, [id]: { ...convo, unread: 0 } } });
+  const messages = chatOf(s, id).messages;
+  // The server clamps this to the newest real message.
+  const upTo = Math.max(messages[messages.length - 1]?.id ?? 0, convo?.last_message?.id ?? 0);
+  if (!upTo || (readSent[id] ?? 0) >= upTo) return;
+  readSent[id] = upTo;
+  api.markRead(id, upTo).catch(() => {
+    delete readSent[id];
+  });
+}
+
+export async function openChat(id: number) {
+  setState({ current: id, panel: "chats" });
+  if (chatOf(getState(), id).loaded) {
+    markRead(id);
+    return;
+  }
+  try {
+    const msgs = await api.history(id, undefined, PAGE);
+    updateChat(id, (c) => ({
+      ...c,
+      messages: mergeMessages(c.messages, msgs),
+      loaded: true,
+      done: msgs.length < PAGE,
+    }));
+    if (getState().current === id) markRead(id);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Opens (creating if needed) the direct chat with a contact. */
+export async function openDirect(username: string) {
+  try {
+    const convo = await api.openDirect(username);
+    setState((s) => ({ convos: { ...s.convos, [convo.id]: convo } }));
+    await openChat(convo.id);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export function closeChat() {
+  setState({ current: null });
+}
+
+/** Fetches the page before the oldest loaded message. Returns whether anything was added. */
+export async function loadOlder(id: number): Promise<boolean> {
+  const chat = chatOf(getState(), id);
+  if (!chat.loaded || chat.done || chat.loading || !chat.messages.length) return false;
+  updateChat(id, (c) => ({ ...c, loading: true }));
+  try {
+    const msgs = await api.history(id, chat.messages[0].id, PAGE);
+    updateChat(id, (c) => ({
+      ...c,
+      loading: false,
+      done: msgs.length < PAGE,
+      messages: mergeMessages(c.messages, msgs),
+    }));
+    return msgs.length > 0;
+  } catch (e) {
+    updateChat(id, (c) => ({ ...c, loading: false }));
+    toast(errorText(e));
+    return false;
+  }
+}
+
+/** Toggles your reaction: the same emoji again removes it. */
+export async function react(messageId: number, emoji: string) {
+  try {
+    applyUpdate(await api.react(messageId, emoji));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Opens a chat at a message (from search): loads older history until it is there. */
+export async function openMessage(conversationId: number, messageId: number) {
+  await openChat(conversationId);
+  for (let page = 0; page < 40; page++) {
+    const chat = chatOf(getState(), conversationId);
+    if (chat.messages.some((m) => m.id === messageId) || chat.done) break;
+    if (!(await loadOlder(conversationId))) break;
+  }
+  setState({ focusMessage: messageId });
+}
+
+export function sendMessage(id: number, body: string, replyTo?: number, attachments: number[] = []) {
+  if (socket?.send({ type: "send", conversation_id: id, body, reply_to: replyTo ?? null, attachments })) return;
+  // Socket is reconnecting: send over HTTP so the message still goes out.
+  api
+    .send(id, body, replyTo, attachments)
+    .then(receive)
+    .catch((e) => toast(errorText(e)));
+}
+
+export async function editMessage(id: number, body: string) {
+  try {
+    applyUpdate(await api.edit(id, body));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function deleteMessage(id: number) {
+  try {
+    applyUpdate(await api.deleteMessage(id));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+let typingSent: Record<number, number> = {};
+
+/** Tells the other members I am typing, at most every few seconds. */
+export function notifyTyping(id: number) {
+  const now = Date.now();
+  if (now - (typingSent[id] ?? 0) < 3000) return;
+  typingSent[id] = now;
+  socket?.send({ type: "typing", conversation_id: id });
+}
+
+// ---------- groups ----------
+
+function store(convo: Conversation) {
+  setState((s) => ({ convos: { ...s.convos, [convo.id]: convo } }));
+}
+
+/** Creates a group and opens it. Throws so the dialog can show the error. */
+export async function createGroup(title: string, members: string[]) {
+  const convo = await api.createGroup(title, members);
+  store(convo);
+  await openChat(convo.id);
+}
+
+export async function renameGroup(id: number, title: string) {
+  try {
+    store(await api.renameGroup(id, title));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function addMember(id: number, username: string) {
+  try {
+    store(await api.addMember(id, username));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function removeMember(id: number, username: string) {
+  try {
+    await api.removeMember(id, username);
+    await refreshConvo(id);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function leaveGroup(id: number) {
+  const username = me();
+  if (!username) return;
+  try {
+    await api.removeMember(id, username);
+    forget(id);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+// ---------- contacts ----------
+
+export async function refreshContacts() {
+  try {
+    setState({ contacts: await api.contacts() });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Sends a request by handle or invite link. Returns a sentence describing the result; throws on error. */
+export async function addContact(input: string): Promise<string> {
+  const link = input.trim().match(/\/add\/([^/?#\s]+)/);
+  const result = link ? await api.acceptInvite(link[1]) : await api.requestContact(input);
+  await refreshContacts();
+  return result.outcome === "accepted"
+    ? `You and ${result.username} are now contacts.`
+    : `Request sent to ${result.username}. You can chat once they accept.`;
+}
+
+export type ContactAction = "accept" | "decline" | "remove" | "block" | "unblock";
+
+export async function contactAction(action: ContactAction, user: string) {
+  try {
+    await api[action](user);
+    await refreshContacts();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function acceptInvite(code: string) {
+  const result = await api.acceptInvite(code);
+  dismissInvite();
+  await refreshContacts();
+  if (result.outcome === "accepted") void openDirect(result.username);
+  else toast(`Request sent to ${result.username}`);
+}
+
+export function dismissInvite() {
+  setState({ pendingInvite: null });
+  history.replaceState(null, "", "/");
+}
+
+// ---------- account ----------
+
+/** Changes the password; other devices get signed out. Throws so the form can show the error. */
+export async function changePassword(current: string, next: string) {
+  await api.changePassword(current, next);
+  toast("Password changed. Your other devices were signed out.");
+}
+
+export async function signOutOthers() {
+  try {
+    await api.signOutOthers();
+    toast("Signed out of all other devices");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Downloads everything you can see as a JSON file. */
+export async function downloadMyData() {
+  try {
+    const blob = await fetchBlob("/api/me/export");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `kept-export-${me() ?? "me"}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Deletes the account for good. Throws so the form can show a wrong password. */
+export async function deleteAccount(password: string) {
+  await api.deleteAccount(password);
+  signOut(false);
+  toast("Your account and everything in it was deleted.");
+}
+
+// ---------- profile ----------
+
+export async function newHandle() {
+  try {
+    setState({ profile: await api.newHandle() });
+    toast("Your handle has a new number. The old one no longer works.");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function setPresenceVisible(show: boolean) {
+  try {
+    await api.setPresence(show);
+    setState((s) => ({ profile: s.profile && { ...s.profile, show_presence: show } }));
+    await refreshContacts();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function setReceiptsVisible(show: boolean) {
+  try {
+    await api.setReceipts(show);
+    setState((s) => ({ profile: s.profile && { ...s.profile, show_read_receipts: show } }));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function newInvite() {
+  try {
+    setState({ profile: await api.newInvite() });
+    toast("New invite link created. The old link no longer works.");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Old-style copy, for plain-HTTP pages where navigator.clipboard is unavailable. */
+function legacyCopy(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  const ok = document.execCommand("copy");
+  area.remove();
+  return ok;
+}
+
+export async function copy(text: string, what: string) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else if (!legacyCopy(text)) throw new Error("copy failed");
+    toast(`${what} copied`);
+  } catch {
+    toast(`Could not copy. Select the ${what.toLowerCase()} and copy it manually.`);
+  }
+}

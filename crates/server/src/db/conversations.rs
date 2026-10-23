@@ -1,0 +1,323 @@
+use std::collections::HashMap;
+
+use proto::{Conversation, ConversationKind, Member, Message, Role};
+
+use super::messages::{MESSAGE_COLUMNS, MESSAGE_JOINS, MessageRow};
+use super::{Db, User};
+
+/// Your membership in a conversation.
+#[derive(Debug, Clone)]
+pub struct Membership {
+    pub kind: ConversationKind,
+    pub role: Role,
+}
+
+fn kind(s: &str) -> ConversationKind {
+    if s == "group" {
+        ConversationKind::Group
+    } else {
+        ConversationKind::Direct
+    }
+}
+
+fn role(s: &str) -> Role {
+    if s == "owner" {
+        Role::Owner
+    } else {
+        Role::Member
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct SummaryRow {
+    id: i64,
+    kind: String,
+    title: Option<String>,
+    created_at: i64,
+    last_id: Option<i64>,
+    unread: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct MemberRow {
+    conversation_id: i64,
+    username: String,
+    role: String,
+    last_read_id: i64,
+    shows_receipts: bool,
+}
+
+impl Db {
+    /// The one direct conversation between two people, created on first use.
+    pub async fn direct_conversation(&self, a: i64, b: i64) -> sqlx::Result<i64> {
+        let mut tx = self.pool.begin().await?;
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO conversations (kind, direct_low, direct_high)
+             VALUES ('direct', LEAST($1::BIGINT, $2::BIGINT), GREATEST($1::BIGINT, $2::BIGINT))
+             ON CONFLICT (direct_low, direct_high) DO UPDATE SET kind = 'direct'
+             RETURNING id",
+        )
+        .bind(a)
+        .bind(b)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO conversation_members (conversation_id, user_id)
+             VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(a)
+        .bind(b)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    pub async fn create_group(
+        &self,
+        owner: i64,
+        title: &str,
+        members: &[i64],
+    ) -> sqlx::Result<i64> {
+        let mut tx = self.pool.begin().await?;
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO conversations (kind, title) VALUES ('group', $1) RETURNING id",
+        )
+        .bind(title)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES ($1, $2, 'owner')",
+        )
+        .bind(id)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO conversation_members (conversation_id, user_id)
+             SELECT $1, unnest($2::BIGINT[]) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(members)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    pub async fn membership(
+        &self,
+        conversation_id: i64,
+        user_id: i64,
+    ) -> sqlx::Result<Option<Membership>> {
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT c.kind, cm.role FROM conversation_members cm
+             JOIN conversations c ON c.id = cm.conversation_id
+             WHERE cm.conversation_id = $1 AND cm.user_id = $2",
+        )
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(k, r)| Membership {
+            kind: kind(&k),
+            role: role(&r),
+        }))
+    }
+
+    pub async fn member_ids(&self, conversation_id: i64) -> sqlx::Result<Vec<i64>> {
+        sqlx::query_scalar("SELECT user_id FROM conversation_members WHERE conversation_id = $1")
+            .bind(conversation_id)
+            .fetch_all(&self.pool)
+            .await
+    }
+
+    pub async fn add_member(&self, conversation_id: i64, user_id: i64) -> sqlx::Result<bool> {
+        let added = sqlx::query(
+            "INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(conversation_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(added.rows_affected() == 1)
+    }
+
+    /// Removes a member. If the owner leaves, the longest-standing member takes
+    /// over; if nobody is left, the conversation is deleted.
+    pub async fn remove_member(&self, conversation_id: i64, user_id: i64) -> sqlx::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let removed: Option<String> = sqlx::query_scalar(
+            "DELETE FROM conversation_members WHERE conversation_id = $1 AND user_id = $2
+             RETURNING role",
+        )
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(removed_role) = removed else {
+            return Ok(false);
+        };
+        let left: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM conversation_members WHERE conversation_id = $1",
+        )
+        .bind(conversation_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if left == 0 {
+            sqlx::query("DELETE FROM conversations WHERE id = $1")
+                .bind(conversation_id)
+                .execute(&mut *tx)
+                .await?;
+        } else if removed_role == "owner" {
+            sqlx::query(
+                "UPDATE conversation_members SET role = 'owner'
+                 WHERE conversation_id = $1 AND user_id = (
+                     SELECT user_id FROM conversation_members WHERE conversation_id = $1
+                     ORDER BY joined_at, user_id LIMIT 1)",
+            )
+            .bind(conversation_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    pub async fn rename_group(&self, conversation_id: i64, title: &str) -> sqlx::Result<()> {
+        sqlx::query("UPDATE conversations SET title = $2 WHERE id = $1 AND kind = 'group'")
+            .bind(conversation_id)
+            .bind(title)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// `user`'s conversations (or just `only`), newest activity first, each with
+    /// members, last message and unread count.
+    pub async fn conversations(
+        &self,
+        user: &User,
+        only: Option<i64>,
+    ) -> sqlx::Result<Vec<Conversation>> {
+        let rows: Vec<SummaryRow> = sqlx::query_as(
+            "SELECT c.id, c.kind, c.title,
+                    (extract(epoch FROM c.created_at) * 1000)::BIGINT AS created_at,
+                    (SELECT MAX(id) FROM messages WHERE conversation_id = c.id) AS last_id,
+                    (SELECT count(*) FROM messages x
+                     WHERE x.conversation_id = c.id AND x.sender_id <> $1
+                       AND x.deleted_at IS NULL AND x.id > me.last_read_id) AS unread
+             FROM conversation_members me
+             JOIN conversations c ON c.id = me.conversation_id
+             WHERE me.user_id = $1 AND ($2::BIGINT IS NULL OR c.id = $2)",
+        )
+        .bind(user.id)
+        .bind(only)
+        .fetch_all(&self.pool)
+        .await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+        let member_rows: Vec<MemberRow> = sqlx::query_as(
+            "SELECT cm.conversation_id, u.username, cm.role, cm.last_read_id,
+                    u.show_read_receipts AS shows_receipts
+             FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+             WHERE cm.conversation_id = ANY($1)
+             ORDER BY cm.joined_at, lower(u.username)",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        // Others' read positions are only shown when both share read receipts.
+        let viewer_shares = self.read_receipts(user.id).await?;
+        let mut members: HashMap<i64, Vec<Member>> = HashMap::new();
+        for m in member_rows {
+            let is_viewer = m.username == user.username;
+            let shares = is_viewer || (viewer_shares && m.shows_receipts);
+            members.entry(m.conversation_id).or_default().push(Member {
+                username: m.username,
+                role: role(&m.role),
+                last_read_id: if shares { m.last_read_id } else { 0 },
+                shares_receipts: shares,
+            });
+        }
+
+        let last_ids: Vec<i64> = rows.iter().filter_map(|r| r.last_id).collect();
+        let last_rows: Vec<MessageRow> = sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages m {MESSAGE_JOINS} WHERE m.id = ANY($1)"
+        ))
+        .bind(&last_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut last_messages: Vec<Message> = last_rows.into_iter().map(Message::from).collect();
+        self.decorate(&mut last_messages).await?;
+        let mut last: HashMap<i64, Message> =
+            last_messages.into_iter().map(|m| (m.id, m)).collect();
+
+        let mut list: Vec<Conversation> = rows
+            .into_iter()
+            .map(|row| Conversation {
+                id: row.id,
+                kind: kind(&row.kind),
+                title: row.title,
+                members: members.remove(&row.id).unwrap_or_default(),
+                last_message: row.last_id.and_then(|id| last.remove(&id)),
+                unread: row.unread,
+                created_at: row.created_at,
+            })
+            .collect();
+        list.sort_by_key(|c| {
+            std::cmp::Reverse(c.last_message.as_ref().map_or(c.created_at, |m| m.sent_at))
+        });
+        Ok(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::super::test_user as user;
+    use super::*;
+
+    #[sqlx::test]
+    async fn direct_conversation_is_shared_by_the_pair(pool: PgPool) {
+        let db = Db::from_pool(pool);
+        let (a, b) = (user(&db, "a1").await, user(&db, "b1").await);
+        let first = db.direct_conversation(a.id, b.id).await.unwrap();
+        assert_eq!(db.direct_conversation(b.id, a.id).await.unwrap(), first);
+        assert_eq!(db.member_ids(first).await.unwrap().len(), 2);
+    }
+
+    #[sqlx::test]
+    async fn groups_hand_over_ownership_and_vanish_when_empty(pool: PgPool) {
+        let db = Db::from_pool(pool);
+        let (a, b, c) = (
+            user(&db, "a1").await,
+            user(&db, "b1").await,
+            user(&db, "c1").await,
+        );
+        let g = db.create_group(a.id, "trip", &[b.id, c.id]).await.unwrap();
+        db.insert_message(g, &b, "hi all", None, &[])
+            .await
+            .unwrap()
+            .unwrap();
+
+        let for_c = db.conversations(&c, None).await.unwrap();
+        assert_eq!(for_c[0].members.len(), 3);
+        assert_eq!(for_c[0].unread, 1);
+
+        assert!(db.remove_member(g, a.id).await.unwrap());
+        assert_eq!(
+            db.membership(g, b.id).await.unwrap().unwrap().role,
+            Role::Owner
+        );
+        db.remove_member(g, b.id).await.unwrap();
+        db.remove_member(g, c.id).await.unwrap();
+        assert!(db.conversations(&c, Some(g)).await.unwrap().is_empty());
+    }
+}

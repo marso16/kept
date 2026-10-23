@@ -10,6 +10,24 @@ use crate::AppState;
 use crate::db::User;
 use crate::error::AppError;
 
+/// Failed password attempts allowed per username before it is locked for a while.
+pub const LOGIN_FAILURES: usize = 10;
+pub const LOGIN_WINDOW: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// Rate-limit key shared by sign-in and every other password check.
+pub fn login_key(username: &str) -> String {
+    format!("login:{}", username.to_lowercase())
+}
+
+pub fn check_new_password(password: &str) -> Result<(), AppError> {
+    if password.chars().count() < 8 {
+        return Err(AppError::BadRequest(
+            "password must be at least 8 characters".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn hash_password(password: &str) -> anyhow::Result<String> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
@@ -36,6 +54,19 @@ pub fn new_token() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     to_hex(&bytes)
+}
+
+/// Random number for the "name.NNNN" handle.
+pub fn new_discriminator() -> i16 {
+    (OsRng.next_u32() % 10_000) as i16
+}
+
+/// Random invite code, without characters that are easy to confuse (0/O, 1/l/I).
+pub fn new_invite_code() -> String {
+    const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    (0..10)
+        .map(|_| ALPHABET[OsRng.next_u32() as usize % ALPHABET.len()] as char)
+        .collect()
 }
 
 pub fn hash_token(token: &str) -> String {

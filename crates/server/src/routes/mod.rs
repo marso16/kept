@@ -1,10 +1,18 @@
 mod accounts;
+mod attachments;
+mod contacts;
+mod invites;
+mod me;
 mod messages;
-mod users;
+mod push;
+mod reports;
+mod search;
 mod ws;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{delete, get, patch, post, put};
+use proto::MAX_ATTACHMENT_BYTES;
 
 use crate::{AppState, web};
 
@@ -13,12 +21,90 @@ pub fn router(state: AppState) -> Router {
         .route("/api/register", post(accounts::register))
         .route("/api/login", post(accounts::login))
         .route("/api/logout", post(accounts::logout))
-        .route("/api/users", get(users::list))
-        .route("/api/conversations", get(messages::conversations))
+        .route("/api/me", get(me::get).delete(me::delete_account))
+        .route("/api/me/password", post(me::change_password))
+        .route("/api/me/sessions", get(me::sessions))
         .route(
-            "/api/messages/{peer}",
+            "/api/me/sessions/sign-out-others",
+            post(me::sign_out_others),
+        )
+        .route("/api/me/export", get(me::export))
+        .route("/api/me/handle", post(me::new_handle))
+        .route("/api/me/invite", post(me::new_invite))
+        .route("/api/me/presence", put(me::set_presence))
+        .route("/api/me/receipts", put(me::receipts))
+        .route("/api/me/calm", get(me::calm))
+        .route("/api/me/calm/quiet-hours", put(me::quiet_hours))
+        .route("/api/me/calm/pause", post(me::pause))
+        .route(
+            "/api/me/calm/break-through/{username}",
+            put(me::add_break_through).delete(me::remove_break_through),
+        )
+        .route("/api/contacts", get(contacts::list))
+        .route("/api/contacts/requests", post(contacts::request))
+        .route("/api/contacts/{username}", delete(contacts::remove))
+        .route("/api/contacts/{username}/accept", post(contacts::accept))
+        .route("/api/contacts/{username}/decline", post(contacts::decline))
+        .route(
+            "/api/contacts/{username}/block",
+            put(contacts::block).delete(contacts::unblock),
+        )
+        .route(
+            "/api/invites/{code}",
+            get(invites::preview).post(invites::accept),
+        )
+        .route("/api/conversations", get(messages::list))
+        .route("/api/conversations/direct", post(messages::open_direct))
+        .route("/api/groups", post(messages::create_group))
+        .route(
+            "/api/conversations/{id}",
+            get(messages::get).patch(messages::rename),
+        )
+        .route(
+            "/api/conversations/{id}/members",
+            post(messages::add_member),
+        )
+        .route(
+            "/api/conversations/{id}/members/{username}",
+            delete(messages::remove_member),
+        )
+        .route(
+            "/api/conversations/{id}/messages",
             get(messages::history).post(messages::send),
         )
+        .route("/api/conversations/{id}/read", post(messages::read))
+        .route(
+            "/api/conversations/{id}/attachments",
+            // Room for the largest file plus request overhead.
+            post(attachments::upload)
+                .layer(DefaultBodyLimit::max(MAX_ATTACHMENT_BYTES + 64 * 1024)),
+        )
+        .route("/api/attachments/{id}", get(attachments::download))
+        .route("/api/attachments/{id}/thumb", get(attachments::thumb))
+        .route("/api/attachments/{id}/link", get(attachments::link))
+        .route("/files/{id}", get(attachments::open))
+        .route(
+            "/api/message/{id}",
+            patch(messages::edit).delete(messages::delete),
+        )
+        .route("/api/push", get(push::info))
+        .route(
+            "/api/push/subscription",
+            put(push::subscribe).delete(push::unsubscribe),
+        )
+        .route(
+            "/api/message/{id}/reaction",
+            put(messages::react).delete(messages::unreact),
+        )
+        .route("/api/search", get(search::search))
+        .route("/api/reports", post(reports::create))
+        .route("/api/admin/reports", get(reports::list))
+        .route("/api/admin/reports/{id}/resolve", post(reports::resolve))
+        .route(
+            "/api/admin/users/{username}/unsuspend",
+            post(reports::unsuspend),
+        )
+        .route("/api/ws-ticket", post(ws::ticket))
         .route("/ws", get(ws::handler))
         .fallback(web::serve)
         .with_state(state)

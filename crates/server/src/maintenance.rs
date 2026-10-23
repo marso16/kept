@@ -1,0 +1,37 @@
+//! Hourly housekeeping.
+
+use std::time::Duration;
+
+use crate::AppState;
+use crate::attachments::delete_files;
+
+/// Uploads not sent in a message within this many hours are deleted.
+const UNSENT_UPLOAD_HOURS: i32 = 24;
+
+pub fn spawn(state: AppState) {
+    // Every minute: summaries for anyone whose quiet time just ended.
+    let summaries = state.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            crate::calm::send_summaries(&summaries).await;
+        }
+    });
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            tick.tick().await;
+            // Expired sessions take their push subscriptions with them.
+            if let Err(e) = state.db.delete_expired_sessions().await {
+                tracing::warn!("removing expired sessions: {e}");
+            }
+            if state.storage.is_some() {
+                match state.db.take_stale_uploads(UNSENT_UPLOAD_HOURS).await {
+                    Ok(files) => delete_files(&state, files),
+                    Err(e) => tracing::warn!("cleaning unsent uploads: {e}"),
+                }
+            }
+        }
+    });
+}

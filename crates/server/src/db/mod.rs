@@ -1,4 +1,13 @@
+mod account;
+mod attachments;
+mod calm;
+mod contacts;
+mod conversations;
 mod messages;
+mod push;
+mod reactions;
+mod reports;
+mod search;
 mod sessions;
 mod users;
 
@@ -32,7 +41,26 @@ impl Db {
     }
 }
 
+pub use account::AccountFootprint;
+pub use attachments::{FileKeys, NewAttachment, StoredFile};
+pub use calm::QuietRow;
+pub use contacts::ContactRow;
+pub use conversations::Membership;
+pub use messages::MessageMeta;
+pub use push::PushTarget;
+
+pub fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock before 1970")
+        .as_millis() as i64
+}
+
 #[cfg(test)]
 async fn test_user(db: &Db, name: &str) -> User {
-    db.create_user(name, "hash").await.unwrap().unwrap()
+    let code = format!("code-{name}");
+    db.create_user(name, "hash", 1234, &code)
+        .await
+        .unwrap()
+        .unwrap()
 }

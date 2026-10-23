@@ -31,7 +31,14 @@ struct Args {
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
     let args = Args::parse();
-    let base = format!("http://{}:{}", args.host, args.port);
+    // The server itself only listens locally; a public host is reached through
+    // nginx over HTTPS on the standard port.
+    let local = matches!(args.host.as_str(), "127.0.0.1" | "localhost" | "::1");
+    let base = if local {
+        format!("http://{}:{}", args.host, args.port)
+    } else {
+        format!("https://{}", args.host)
+    };
     let password = match std::env::var("MSG_PASSWORD") {
         Ok(password) => password,
         Err(_) => rpassword::prompt_password("password: ")?,
@@ -56,7 +63,11 @@ async fn main() -> anyhow::Result<()> {
     let (mut ws_tx, mut ws_rx) = ws.split();
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut current: Option<String> = None;
+    let mut chats = commands::Chats::default();
+    // Know conversation names up front so incoming messages can say where they are from.
+    if let Err(e) = chats.refresh(&api).await {
+        println!("could not load conversations: {e:#}");
+    }
 
     loop {
         tokio::select! {
@@ -77,8 +88,43 @@ async fn main() -> anyhow::Result<()> {
                     Ok(ServerEvent::Ready { username }) => {
                         println!("connected as {username}. type /help for commands.");
                     }
-                    Ok(ServerEvent::Message(m)) => print_message(&m, &api.username, current.as_deref()),
+                    Ok(ServerEvent::Message(m)) => {
+                        if !chats.titles.contains_key(&m.conversation_id) {
+                            let _ = chats.refresh(&api).await;
+                        }
+                        print_message(&m, &api.username, &chats);
+                    }
                     Ok(ServerEvent::Error { message }) => println!("error: {message}"),
+                    Ok(ServerEvent::ContactRequest { from }) => {
+                        println!("contact request from {from}: /accept {from} or /decline {from}");
+                    }
+                    Ok(ServerEvent::ConversationChanged { .. }) => {
+                        let _ = chats.refresh(&api).await;
+                    }
+                    Ok(ServerEvent::ConversationRemoved { id }) => {
+                        println!("you are no longer in {}", chats.title(id));
+                        if chats.current == Some(id) {
+                            chats.current = None;
+                        }
+                    }
+                    Ok(ServerEvent::ContactAccepted { username }) => {
+                        println!("you and {username} are now contacts; /chat {username}");
+                    }
+                    Ok(ServerEvent::MessageUpdated(m)) => {
+                        print!("updated: ");
+                        print_message(&m, &api.username, &chats);
+                    }
+                    Ok(ServerEvent::SignedOut) => {
+                        println!("this session was signed out from another device");
+                        return Ok(());
+                    }
+                    // Typing, read receipts and presence are for the web app.
+                    Ok(
+                        ServerEvent::ContactsChanged
+                        | ServerEvent::Typing { .. }
+                        | ServerEvent::Read { .. }
+                        | ServerEvent::Presence { .. },
+                    ) => {}
                     Err(e) => println!("unrecognized server event: {e}"),
                 }
             }
@@ -88,11 +134,11 @@ async fn main() -> anyhow::Result<()> {
                     continue;
                 }
                 if !line.starts_with('/') {
-                    let Some(peer) = &current else {
-                        println!("no open conversation; use /chat <user>");
+                    let Some(conversation_id) = chats.current else {
+                        println!("no open conversation; use /chat <user> or /open <id>");
                         continue;
                     };
-                    let event = ClientEvent::Send { to: peer.clone(), body: line };
+                    let event = ClientEvent::Send { conversation_id, body: line, reply_to: None, attachments: Vec::new() };
                     ws_tx.send(tungstenite::Message::text(serde_json::to_string(&event)?)).await?;
                     continue;
                 }
@@ -101,7 +147,7 @@ async fn main() -> anyhow::Result<()> {
                 if matches!(command, "/quit" | "/exit") {
                     break;
                 }
-                if let Err(e) = commands::run(&api, &mut current, command, arg).await {
+                if let Err(e) = commands::run(&api, &mut chats, command, arg).await {
                     println!("error: {e:#}");
                 }
             }

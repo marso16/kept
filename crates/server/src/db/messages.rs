@@ -1,116 +1,216 @@
-use proto::{Conversation, Message};
+use proto::{Message, ReplyPreview};
 
 use super::{Db, User};
 
-/// `sent_at` is returned as Unix milliseconds, the wire format.
-const MESSAGE_SELECT: &str = "
-SELECT m.id, s.username AS sender, r.username AS recipient, m.body,
-       (extract(epoch FROM m.sent_at) * 1000)::BIGINT AS sent_at
-FROM messages m
-JOIN users s ON s.id = m.sender_id
-JOIN users r ON r.id = m.recipient_id";
+/// Columns for a message `m`, its sender `s` and the quoted message `q` (sent
+/// by `qs`). Times are Unix milliseconds, the wire format. Deleted messages
+/// come back with an empty body.
+pub(super) const MESSAGE_COLUMNS: &str = "
+    m.id, m.conversation_id, s.username AS sender,
+    CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body,
+    (extract(epoch FROM m.sent_at) * 1000)::BIGINT AS sent_at,
+    (extract(epoch FROM m.edited_at) * 1000)::BIGINT AS edited_at,
+    m.deleted_at IS NOT NULL AS deleted,
+    q.id AS reply_id, qs.username AS reply_from,
+    CASE WHEN q.deleted_at IS NULL THEN left(q.body, 160) ELSE '' END AS reply_body,
+    q.deleted_at IS NOT NULL AS reply_deleted";
+
+pub(super) const MESSAGE_JOINS: &str = "
+    JOIN users s ON s.id = m.sender_id
+    LEFT JOIN messages q ON q.id = m.reply_to
+    LEFT JOIN users qs ON qs.id = q.sender_id";
 
 #[derive(sqlx::FromRow)]
-struct MessageRow {
+pub(super) struct MessageRow {
     id: i64,
+    conversation_id: i64,
     sender: String,
-    recipient: String,
     body: String,
     sent_at: i64,
+    edited_at: Option<i64>,
+    deleted: bool,
+    reply_id: Option<i64>,
+    reply_from: Option<String>,
+    reply_body: Option<String>,
+    reply_deleted: Option<bool>,
 }
 
 impl From<MessageRow> for Message {
     fn from(row: MessageRow) -> Self {
+        let reply_to = match (row.reply_id, row.reply_from) {
+            (Some(id), Some(from)) => Some(ReplyPreview {
+                id,
+                from,
+                body: row.reply_body.unwrap_or_default(),
+                deleted: row.reply_deleted.unwrap_or(false),
+            }),
+            _ => None,
+        };
         Message {
             id: row.id,
+            conversation_id: row.conversation_id,
             from: row.sender,
-            to: row.recipient,
             body: row.body,
             sent_at: row.sent_at,
+            reply_to,
+            edited_at: row.edited_at,
+            deleted: row.deleted,
+            attachments: Vec::new(),
+            reactions: Vec::new(),
         }
     }
 }
 
+/// Where a message lives and who wrote it, for permission checks.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MessageMeta {
+    pub conversation_id: i64,
+    pub sender_id: i64,
+    pub sent_at: i64,
+    pub deleted: bool,
+}
+
 impl Db {
+    /// Stores a message and claims the given uploads for it. Returns None (and
+    /// stores nothing) unless every upload is the sender's own, unsent, and in
+    /// this conversation.
     pub async fn insert_message(
         &self,
+        conversation_id: i64,
         sender: &User,
-        recipient: &User,
         body: &str,
-    ) -> sqlx::Result<Message> {
-        let (id, sent_at): (i64, i64) = sqlx::query_as(
-            "INSERT INTO messages (sender_id, recipient_id, body) VALUES ($1, $2, $3)
-             RETURNING id, (extract(epoch FROM sent_at) * 1000)::BIGINT",
+        reply_to: Option<i64>,
+        attachments: &[i64],
+    ) -> sqlx::Result<Option<Message>> {
+        let mut tx = self.pool.begin().await?;
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO messages (conversation_id, sender_id, body, reply_to)
+             VALUES ($1, $2, $3, $4) RETURNING id",
         )
+        .bind(conversation_id)
         .bind(sender.id)
-        .bind(recipient.id)
         .bind(body)
-        .fetch_one(&self.pool)
+        .bind(reply_to)
+        .fetch_one(&mut *tx)
         .await?;
-        Ok(Message {
-            id,
-            from: sender.username.clone(),
-            to: recipient.username.clone(),
-            body: body.to_owned(),
-            sent_at,
-        })
+        if !attachments.is_empty() {
+            let claimed = sqlx::query(
+                "UPDATE attachments SET message_id = $1
+                 WHERE id = ANY($2) AND conversation_id = $3 AND uploader_id = $4
+                   AND message_id IS NULL",
+            )
+            .bind(id)
+            .bind(attachments)
+            .bind(conversation_id)
+            .bind(sender.id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if claimed as usize != attachments.len() {
+                tx.rollback().await?;
+                return Ok(None);
+            }
+        }
+        tx.commit().await?;
+        self.message(id).await
     }
 
-    /// Messages between `a` and `b` with id below `before`, oldest first.
+    pub async fn message(&self, id: i64) -> sqlx::Result<Option<Message>> {
+        let row: Option<MessageRow> = sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages m {MESSAGE_JOINS} WHERE m.id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let mut messages = [Message::from(row)];
+        self.decorate(&mut messages).await?;
+        let [message] = messages;
+        Ok(Some(message))
+    }
+
+    pub async fn message_meta(&self, id: i64) -> sqlx::Result<Option<MessageMeta>> {
+        sqlx::query_as(
+            "SELECT conversation_id, sender_id,
+                    (extract(epoch FROM sent_at) * 1000)::BIGINT AS sent_at,
+                    deleted_at IS NOT NULL AS deleted
+             FROM messages WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    pub async fn edit_message(&self, id: i64, body: &str) -> sqlx::Result<()> {
+        sqlx::query("UPDATE messages SET body = $2, edited_at = now() WHERE id = $1")
+            .bind(id)
+            .bind(body)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// The text is erased, not just hidden.
+    pub async fn delete_message(&self, id: i64) -> sqlx::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("UPDATE messages SET body = '', deleted_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM message_reactions WHERE message_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    /// Messages in a conversation with id below `before`, oldest first.
     pub async fn history(
         &self,
-        a: i64,
-        b: i64,
+        conversation_id: i64,
         before: Option<i64>,
         limit: u32,
     ) -> sqlx::Result<Vec<Message>> {
-        let sql = format!(
-            "{MESSAGE_SELECT}
-             WHERE ((m.sender_id = $1 AND m.recipient_id = $2) OR (m.sender_id = $2 AND m.recipient_id = $1))
-               AND m.id < $3
+        let rows: Vec<MessageRow> = sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages m {MESSAGE_JOINS}
+             WHERE m.conversation_id = $1 AND m.id < $2
              ORDER BY m.id DESC
-             LIMIT $4"
-        );
-        let rows: Vec<MessageRow> = sqlx::query_as(&sql)
-            .bind(a)
-            .bind(b)
-            .bind(before.unwrap_or(i64::MAX))
-            .bind(i64::from(limit))
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows.into_iter().rev().map(Message::from).collect())
+             LIMIT $3"
+        ))
+        .bind(conversation_id)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        let mut messages: Vec<Message> = rows.into_iter().rev().map(Message::from).collect();
+        self.decorate(&mut messages).await?;
+        Ok(messages)
     }
 
-    /// One entry per peer the user has exchanged messages with, most recent first.
-    pub async fn conversations(&self, user: &User) -> sqlx::Result<Vec<Conversation>> {
-        let sql = format!(
-            "{MESSAGE_SELECT}
-             WHERE m.id IN (
-                 SELECT MAX(id) FROM messages
-                 WHERE sender_id = $1 OR recipient_id = $1
-                 GROUP BY CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END
-             )
-             ORDER BY m.id DESC"
-        );
-        let rows: Vec<MessageRow> = sqlx::query_as(&sql)
-            .bind(user.id)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|row| {
-                let m = Message::from(row);
-                let peer = if m.from == user.username {
-                    m.to.clone()
-                } else {
-                    m.from.clone()
-                };
-                Conversation {
-                    peer,
-                    last_message: m,
-                }
-            })
-            .collect())
+    /// Moves `user_id`'s read mark forward to `up_to` (clamped to a real
+    /// message). Returns the new mark if it moved.
+    pub async fn mark_read(
+        &self,
+        conversation_id: i64,
+        user_id: i64,
+        up_to: i64,
+    ) -> sqlx::Result<Option<i64>> {
+        sqlx::query_scalar(
+            "UPDATE conversation_members cm
+             SET last_read_id = target.id
+             FROM (SELECT MAX(id) AS id FROM messages
+                   WHERE conversation_id = $1 AND id <= $3) AS target
+             WHERE cm.conversation_id = $1 AND cm.user_id = $2
+               AND target.id IS NOT NULL AND cm.last_read_id < target.id
+             RETURNING cm.last_read_id",
+        )
+        .bind(conversation_id)
+        .bind(user_id)
+        .bind(up_to)
+        .fetch_optional(&self.pool)
+        .await
     }
 }
 
@@ -122,43 +222,96 @@ mod tests {
     use super::*;
 
     #[sqlx::test]
-    async fn history_pages_backwards_and_excludes_other_pairs(pool: PgPool) {
+    async fn history_pages_backwards_within_one_conversation(pool: PgPool) {
         let db = Db::from_pool(pool);
         let (a, b, c) = (
             user(&db, "a1").await,
             user(&db, "b1").await,
             user(&db, "c1").await,
         );
+        let ab = db.direct_conversation(a.id, b.id).await.unwrap();
+        let ac = db.direct_conversation(a.id, c.id).await.unwrap();
         for i in 0..5 {
-            db.insert_message(&a, &b, &format!("ab{i}")).await.unwrap();
-            db.insert_message(&a, &c, &format!("ac{i}")).await.unwrap();
+            db.insert_message(ab, &a, &format!("ab{i}"), None, &[])
+                .await
+                .unwrap()
+                .unwrap();
+            db.insert_message(ac, &a, &format!("ac{i}"), None, &[])
+                .await
+                .unwrap()
+                .unwrap();
         }
-        let page = db.history(b.id, a.id, None, 3).await.unwrap();
+        let page = db.history(ab, None, 3).await.unwrap();
         let bodies: Vec<_> = page.iter().map(|m| m.body.as_str()).collect();
         assert_eq!(bodies, ["ab2", "ab3", "ab4"]);
 
-        let older = db.history(a.id, b.id, Some(page[0].id), 10).await.unwrap();
+        let older = db.history(ab, Some(page[0].id), 10).await.unwrap();
         let bodies: Vec<_> = older.iter().map(|m| m.body.as_str()).collect();
         assert_eq!(bodies, ["ab0", "ab1"]);
     }
 
     #[sqlx::test]
-    async fn conversations_show_latest_message_per_peer(pool: PgPool) {
+    async fn read_marks_only_move_forward_to_real_messages(pool: PgPool) {
         let db = Db::from_pool(pool);
-        let (a, b, c) = (
-            user(&db, "a1").await,
-            user(&db, "b1").await,
-            user(&db, "c1").await,
-        );
-        db.insert_message(&a, &b, "1").await.unwrap();
-        db.insert_message(&c, &a, "2").await.unwrap();
-        db.insert_message(&b, &a, "3").await.unwrap();
+        let (a, b) = (user(&db, "a1").await, user(&db, "b1").await);
+        let conv = db.direct_conversation(a.id, b.id).await.unwrap();
+        let m1 = db
+            .insert_message(conv, &b, "1", None, &[])
+            .await
+            .unwrap()
+            .unwrap();
+        let m2 = db
+            .insert_message(conv, &b, "2", None, &[])
+            .await
+            .unwrap()
+            .unwrap();
 
-        let convos = db.conversations(&a).await.unwrap();
-        let summary: Vec<_> = convos
-            .iter()
-            .map(|c| (c.peer.as_str(), c.last_message.body.as_str()))
-            .collect();
-        assert_eq!(summary, [("b1", "3"), ("c1", "2")]);
+        assert_eq!(
+            db.mark_read(conv, a.id, i64::MAX).await.unwrap(),
+            Some(m2.id)
+        );
+        assert_eq!(db.mark_read(conv, a.id, m1.id).await.unwrap(), None);
+        let summary = db.conversations(&a, None).await.unwrap();
+        assert_eq!(summary[0].unread, 0);
+    }
+
+    #[sqlx::test]
+    async fn replies_edits_and_deletes(pool: PgPool) {
+        let db = Db::from_pool(pool);
+        let (a, b) = (user(&db, "a1").await, user(&db, "b1").await);
+        let conv = db.direct_conversation(a.id, b.id).await.unwrap();
+        let original = db
+            .insert_message(conv, &a, "question?", None, &[])
+            .await
+            .unwrap()
+            .unwrap();
+        let reply = db
+            .insert_message(conv, &b, "answer", Some(original.id), &[])
+            .await
+            .unwrap()
+            .unwrap();
+        let quoted = reply.reply_to.clone().unwrap();
+        assert_eq!(
+            (quoted.from.as_str(), quoted.body.as_str()),
+            ("a1", "question?")
+        );
+
+        db.edit_message(original.id, "better question?")
+            .await
+            .unwrap();
+        assert!(
+            db.message(original.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .edited_at
+                .is_some()
+        );
+
+        db.delete_message(original.id).await.unwrap();
+        let gone = db.message(original.id).await.unwrap().unwrap();
+        assert!(gone.deleted && gone.body.is_empty());
+        let reply = db.message(reply.id).await.unwrap().unwrap();
+        assert!(reply.reply_to.unwrap().deleted);
     }
 }

@@ -1,0 +1,51 @@
+/* Design tokens. Paper, ink and one signal colour; corners stay sharp. */
+:root {
+  --paper: #f2eee3;
+  --paper-2: #e9e4d6;
+  --card: #faf8f2;
+  --ink: #1b1a17;
+  --ink-2: #4d4a42;
+  --ink-3: #857f71;
+  --rule: #1b1a17;
+  --rule-soft: #d6cfbd;
+  --signal: #d9480f;
+  --signal-ink: #fffaf3;
+  --signal-soft: rgba(217, 72, 15, 0.12);
+  --ok: #2f7d4f;
+  --warn: #9a5800;
+  --mine: #1b1a17;
+  --mine-ink: #f2eee3;
+  --theirs: #faf8f2;
+  --rail: #1b1a17;
+  --rail-ink: #e9e4d6;
+  --hard-shadow: 4px 4px 0 var(--ink);
+
+  --radius: 2px;
+  --line: 1.5px;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #151513;
+    --paper-2: #1b1b18;
+    --card: #23231f;
+    --ink: #ece7da;
+    --ink-2: #b9b3a3;
+    --ink-3: #7f7a6c;
+    --rule: #ece7da;
+    --rule-soft: #33322c;
+    --signal: #ff6a2b;
+    --signal-ink: #160b05;
+    --signal-soft: rgba(255, 106, 43, 0.14);
+    --ok: #5cbf86;
+    --warn: #e0a24a;
+    --mine: #ece7da;
+    --mine-ink: #151513;
+    --theirs: #23231f;
+    --rail: #0e0e0c;
+    --rail-ink: #d9d3c4;
+    --hard-shadow: 4px 4px 0 #000;
+  }
+}

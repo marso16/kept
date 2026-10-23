@@ -1,0 +1,108 @@
+.auth {
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.auth-pitch {
+  background: var(--rail);
+  color: var(--rail-ink);
+  padding: 40px clamp(24px, 5vw, 72px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 48px;
+  /* Faint ledger rules, like a notebook page. */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 35px,
+    rgba(233, 228, 214, 0.06) 35px 36px
+  );
+}
+.auth-pitch h1 {
+  font-size: clamp(36px, 5vw, 64px);
+  line-height: 1.02;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  max-width: 11ch;
+}
+.auth-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  max-width: 440px;
+}
+.auth-points li {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  padding-top: 14px;
+  border-top: 1px solid rgba(233, 228, 214, 0.18);
+  font-size: 15px;
+}
+.auth-points span {
+  font: 500 12px/1.9 var(--mono);
+  color: var(--signal);
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.wordmark-mark {
+  width: 14px;
+  height: 14px;
+  background: var(--signal);
+  display: inline-block;
+}
+
+.auth-panel {
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+.auth-form {
+  width: min(380px, 100%);
+}
+.tabs {
+  display: flex;
+  border-bottom: var(--line) solid var(--rule-soft);
+  margin-bottom: 26px;
+}
+.tab {
+  padding: 10px 2px;
+  margin-right: 22px;
+  margin-bottom: calc(var(--line) * -1);
+  border-bottom: 3px solid transparent;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--signal);
+}
+.auth-form .hint {
+  margin: -6px 0 6px;
+}
+.auth-form .btn-block {
+  padding: 13px;
+  margin-top: 4px;
+}
+
+@media (max-width: 760px) {
+  .auth {
+    grid-template-columns: 1fr;
+  }
+  .auth-pitch {
+    gap: 24px;
+    padding: 28px 20px;
+  }
+  .auth-points {
+    display: none;
+  }
+}

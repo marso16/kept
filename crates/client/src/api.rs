@@ -1,5 +1,6 @@
 use anyhow::bail;
-use proto::{AuthResponse, Credentials, ErrorBody, Message};
+use proto::{Attachment, AuthResponse, Credentials, ErrorBody, Message};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub struct Api {
@@ -49,9 +50,62 @@ impl Api {
         .await
     }
 
-    pub async fn history(&self, peer: &str, limit: u32) -> anyhow::Result<Vec<Message>> {
-        self.get(&format!("/api/messages/{peer}?limit={limit}"))
-            .await
+    /// Uploads a file to a conversation (not yet sent in a message).
+    pub async fn upload(
+        &self,
+        conversation_id: i64,
+        name: &str,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<Attachment> {
+        let resp = self
+            .http
+            .post(format!(
+                "{}/api/conversations/{conversation_id}/attachments",
+                self.base
+            ))
+            .query(&[("name", name)])
+            .header("content-type", "application/octet-stream")
+            .bearer_auth(&self.token)
+            .body(bytes)
+            .send()
+            .await?;
+        parse(resp).await
+    }
+
+    pub async fn post<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> anyhow::Result<T> {
+        let resp = self
+            .http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await?;
+        parse(resp).await
+    }
+
+    /// For endpoints that answer 204 No Content.
+    pub async fn send_empty(&self, method: reqwest::Method, path: &str) -> anyhow::Result<()> {
+        let resp = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        parse::<serde_json::Value>(resp).await.map(|_| ())
+    }
+
+    pub async fn history(&self, conversation_id: i64, limit: u32) -> anyhow::Result<Vec<Message>> {
+        self.get(&format!(
+            "/api/conversations/{conversation_id}/messages?limit={limit}"
+        ))
+        .await
     }
 
     pub async fn logout(&self) {

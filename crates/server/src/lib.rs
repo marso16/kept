@@ -1,15 +1,36 @@
+pub mod account;
+pub mod attachments;
 pub mod auth;
+pub mod calm;
 pub mod chat;
+pub mod contacts;
+pub mod conversations;
 pub mod db;
 pub mod error;
 pub mod hub;
+pub mod limiter;
+pub mod links;
+pub mod maintenance;
+pub mod presence;
+pub mod push;
+pub mod reports;
 mod routes;
+pub mod search;
+pub mod storage;
+mod thumbs;
+pub mod tickets;
 mod web;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use db::Db;
 use hub::Hub;
+use limiter::RateLimiter;
+use links::LinkSigner;
+use push::Push;
+use storage::Storage;
+use tickets::Tickets;
 
 pub use routes::router;
 
@@ -17,13 +38,35 @@ pub use routes::router;
 pub struct AppState {
     pub db: Arc<Db>,
     pub hub: Arc<Hub>,
+    pub limiter: Arc<RateLimiter>,
+    /// Attachments are switched off when no storage is configured.
+    pub storage: Option<Arc<Storage>>,
+    /// Push notifications are switched off without a VAPID key.
+    pub push: Option<Arc<Push>>,
+    /// Lowercase usernames allowed to review reports (ADMIN_USERS).
+    pub admins: Arc<HashSet<String>>,
+    /// Signs short-lived file links.
+    pub links: Arc<LinkSigner>,
+    /// Single-use tickets for browser WebSockets.
+    pub tickets: Arc<Tickets>,
 }
 
 impl AppState {
-    pub fn new(db: Db) -> Self {
+    pub fn new(
+        db: Db,
+        storage: Option<Storage>,
+        push: Option<Push>,
+        admins: HashSet<String>,
+    ) -> Self {
         Self {
             db: Arc::new(db),
             hub: Arc::new(Hub::default()),
+            limiter: Arc::new(RateLimiter::default()),
+            storage: storage.map(Arc::new),
+            push: push.map(Arc::new),
+            admins: Arc::new(admins),
+            links: Arc::new(LinkSigner::random()),
+            tickets: Arc::new(Tickets::default()),
         }
     }
 }

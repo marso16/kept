@@ -1,0 +1,11 @@
+{
+  "name": "Kept",
+  "short_name": "Kept",
+  "description": "A calm, private messenger for your inner circle.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2eee3",
+  "theme_color": "#1b1a17",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

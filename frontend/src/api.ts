@@ -1,0 +1,180 @@
+import type {
+  Attachment,
+  AuthResponse,
+  CalmSettings,
+  ContactList,
+  Conversation,
+  InvitePreview,
+  Message,
+  Profile,
+  ReportView,
+  RequestResult,
+} from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+let token: string | null = null;
+let onUnauthorized: () => void = () => {};
+
+export function setToken(value: string | null) {
+  token = value;
+}
+
+/** Called when a signed-in request comes back 401 (expired or revoked session). */
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, as = token): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (as) headers.Authorization = `Bearer ${as}`;
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401 && token && as === token) {
+    onUnauthorized();
+    throw new ApiError(401, "Your session ended. Please sign in again.");
+  }
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      message = (await res.json()).error ?? message;
+    } catch {
+      // Not JSON; keep the generic message.
+    }
+    throw new ApiError(res.status, message);
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+const enc = encodeURIComponent;
+
+/** Downloads a protected file (with the session token) as a blob. */
+export async function fetchBlob(path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 401 && token) {
+    onUnauthorized();
+    throw new ApiError(401, "Your session ended. Please sign in again.");
+  }
+  if (!res.ok) throw new ApiError(res.status, `Could not load the file (${res.status})`);
+  return res.blob();
+}
+
+/** Uploads one file to a conversation, reporting progress from 0 to 1. */
+export function uploadFile(conversationId: number, file: File, onProgress: (fraction: number) => void) {
+  const xhr = new XMLHttpRequest();
+  const promise = new Promise<Attachment>((resolve, reject) => {
+    xhr.open("POST", `/api/conversations/${conversationId}/attachments?name=${enc(file.name)}`);
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let body: { error?: string } & Partial<Attachment> = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // Not JSON (for example an nginx error page).
+      }
+      if (xhr.status === 201) resolve(body as Attachment);
+      else if (xhr.status === 413) reject(new ApiError(413, "That file is too large."));
+      else reject(new ApiError(xhr.status, body.error ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "Upload failed. Check your connection."));
+    xhr.onabort = () => reject(new ApiError(0, "Upload cancelled."));
+    xhr.send(file);
+  });
+  return { promise, abort: () => xhr.abort() };
+}
+
+export const api = {
+  register: (username: string, password: string) =>
+    request<AuthResponse>("POST", "/api/register", { username, password }),
+  login: (username: string, password: string) =>
+    request<AuthResponse>("POST", "/api/login", { username, password }),
+  /** Signs out the given session (the current one may already be cleared). */
+  logoutAs: (session: string) => request<void>("POST", "/api/logout", undefined, session),
+
+  pushInfo: () => request<{ public_key: string | null }>("GET", "/api/push"),
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    request<void>("PUT", "/api/push/subscription", sub),
+  pushUnsubscribeAs: (session: string, endpoint: string) =>
+    request<void>("DELETE", "/api/push/subscription", { endpoint }, session),
+
+  me: () => request<Profile>("GET", "/api/me"),
+  wsTicket: () => request<{ ticket: string }>("POST", "/api/ws-ticket"),
+  fileLink: (id: number, thumb: boolean) =>
+    request<{ url: string }>("GET", `/api/attachments/${id}/link?thumb=${thumb}`),
+  report: (req: { message_id?: number; username?: string; reason: string; note: string; block: boolean }) =>
+    request<void>("POST", "/api/reports", req),
+  reports: (status: "open" | "dismissed" | "actioned" | "all") =>
+    request<ReportView[]>("GET", `/api/admin/reports?status=${status}`),
+  resolveReport: (id: number, action: "dismiss" | "delete_message" | "suspend") =>
+    request<void>("POST", `/api/admin/reports/${id}/resolve`, { action }),
+  unsuspend: (username: string) => request<void>("POST", `/api/admin/users/${enc(username)}/unsuspend`),
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("POST", "/api/me/password", { current_password, new_password }),
+  sessions: () => request<{ others: number }>("GET", "/api/me/sessions"),
+  signOutOthers: () => request<{ others: number }>("POST", "/api/me/sessions/sign-out-others"),
+  deleteAccount: (password: string) => request<void>("DELETE", "/api/me", { password }),
+  newHandle: () => request<Profile>("POST", "/api/me/handle"),
+  newInvite: () => request<Profile>("POST", "/api/me/invite"),
+
+  contacts: () => request<ContactList>("GET", "/api/contacts"),
+  requestContact: (handle: string) =>
+    request<RequestResult>("POST", "/api/contacts/requests", { handle }),
+  accept: (user: string) => request<void>("POST", `/api/contacts/${enc(user)}/accept`),
+  decline: (user: string) => request<void>("POST", `/api/contacts/${enc(user)}/decline`),
+  remove: (user: string) => request<void>("DELETE", `/api/contacts/${enc(user)}`),
+  block: (user: string) => request<void>("PUT", `/api/contacts/${enc(user)}/block`),
+  unblock: (user: string) => request<void>("DELETE", `/api/contacts/${enc(user)}/block`),
+
+  invite: (code: string) => request<InvitePreview>("GET", `/api/invites/${enc(code)}`),
+  acceptInvite: (code: string) => request<RequestResult>("POST", `/api/invites/${enc(code)}`),
+
+  conversations: () => request<Conversation[]>("GET", "/api/conversations"),
+  conversation: (id: number) => request<Conversation>("GET", `/api/conversations/${id}`),
+  openDirect: (username: string) => request<Conversation>("POST", "/api/conversations/direct", { username }),
+  createGroup: (title: string, members: string[]) =>
+    request<Conversation>("POST", "/api/groups", { title, members }),
+  renameGroup: (id: number, title: string) => request<Conversation>("PATCH", `/api/conversations/${id}`, { title }),
+  addMember: (id: number, username: string) =>
+    request<Conversation>("POST", `/api/conversations/${id}/members`, { username }),
+  removeMember: (id: number, username: string) =>
+    request<void>("DELETE", `/api/conversations/${id}/members/${enc(username)}`),
+  history: (id: number, before?: number, limit = 50) =>
+    request<Message[]>(
+      "GET",
+      `/api/conversations/${id}/messages?limit=${limit}${before ? `&before=${before}` : ""}`,
+    ),
+  send: (id: number, body: string, replyTo?: number, attachments: number[] = []) =>
+    request<Message>("POST", `/api/conversations/${id}/messages`, { body, reply_to: replyTo ?? null, attachments }),
+  markRead: (id: number, upTo: number) => request<void>("POST", `/api/conversations/${id}/read`, { up_to: upTo }),
+  react: (id: number, emoji: string) => request<Message>("PUT", `/api/message/${id}/reaction`, { emoji }),
+  unreact: (id: number) => request<Message>("DELETE", `/api/message/${id}/reaction`),
+  search: (q: string, conversation?: number, before?: number) =>
+    request<Message[]>(
+      "GET",
+      `/api/search?q=${enc(q)}${conversation ? `&conversation=${conversation}` : ""}${before ? `&before=${before}` : ""}`,
+    ),
+  edit: (id: number, body: string) => request<Message>("PATCH", `/api/message/${id}`, { body }),
+  deleteMessage: (id: number) => request<Message>("DELETE", `/api/message/${id}`),
+  setPresence: (show: boolean) => request<void>("PUT", "/api/me/presence", { show }),
+  setReceipts: (show: boolean) => request<void>("PUT", "/api/me/receipts", { show }),
+  calm: () => request<CalmSettings>("GET", "/api/me/calm"),
+  setQuietHours: (hours: { enabled: boolean; start: string; end: string; timezone: string }) =>
+    request<CalmSettings>("PUT", "/api/me/calm/quiet-hours", hours),
+  pause: (minutes: number) => request<CalmSettings>("POST", "/api/me/calm/pause", { minutes }),
+  addBreakThrough: (user: string) => request<CalmSettings>("PUT", `/api/me/calm/break-through/${enc(user)}`),
+  removeBreakThrough: (user: string) =>
+    request<CalmSettings>("DELETE", `/api/me/calm/break-through/${enc(user)}`),
+};

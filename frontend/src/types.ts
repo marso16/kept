@@ -1,0 +1,169 @@
+// Mirrors crates/proto/src/lib.rs. Keep the two in sync.
+
+export interface Message {
+  id: number;
+  conversation_id: number;
+  from: string;
+  /** Empty when deleted. */
+  body: string;
+  /** Unix milliseconds, set by the server. */
+  sent_at: number;
+  reply_to: ReplyPreview | null;
+  edited_at: number | null;
+  deleted: boolean;
+  attachments: Attachment[];
+  /** Grouped by emoji, in the order first used. */
+  reactions: Reaction[];
+}
+
+export interface Reaction {
+  emoji: string;
+  users: string[];
+}
+
+/** The quick reactions offered on every message. */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+export interface Attachment {
+  id: number;
+  name: string;
+  mime: string;
+  size: number;
+  /** Images only. */
+  width: number | null;
+  height: number | null;
+  has_thumb: boolean;
+}
+
+/** Match the server's limits. */
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+
+export interface ReplyPreview {
+  id: number;
+  from: string;
+  body: string;
+  deleted: boolean;
+}
+
+/** Matches EDIT_WINDOW_MS on the server. */
+export const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+export interface Member {
+  username: string;
+  role: "owner" | "member";
+  /** Newest message this member has read (0 when not shared with you). */
+  last_read_id: number;
+  /** Both of you share read receipts, so their read position is real. */
+  shares_receipts: boolean;
+}
+
+export interface Conversation {
+  id: number;
+  kind: "direct" | "group";
+  /** Group name; null for direct chats (use the other member's name). */
+  title: string | null;
+  /** Everyone in it, you included. */
+  members: Member[];
+  last_message: Message | null;
+  unread: number;
+  created_at: number;
+}
+
+export interface Presence {
+  online: boolean;
+  last_seen: number | null;
+}
+
+export interface AuthResponse {
+  token: string;
+  username: string;
+}
+
+export interface Profile {
+  username: string;
+  /** "name.1234": the only way others can find you. */
+  handle: string;
+  invite_code: string;
+  show_presence: boolean;
+  /** Can review reports. */
+  is_admin: boolean;
+  show_read_receipts: boolean;
+}
+
+export interface CalmSettings {
+  quiet_enabled: boolean;
+  /** "HH:MM", local time. */
+  quiet_start: string;
+  quiet_end: string;
+  timezone: string;
+  paused_until: number | null;
+  quiet_now: boolean;
+  break_through: string[];
+}
+
+export type ReportReason = "spam" | "harassment" | "inappropriate" | "impersonation" | "other";
+
+export const REPORT_REASONS: { value: ReportReason; label: string }[] = [
+  { value: "spam", label: "Spam or scam" },
+  { value: "harassment", label: "Harassment or threats" },
+  { value: "inappropriate", label: "Inappropriate content" },
+  { value: "impersonation", label: "Pretending to be someone else" },
+  { value: "other", label: "Something else" },
+];
+
+export interface ReportView {
+  id: number;
+  reporter: string;
+  reported: string;
+  reported_suspended: boolean;
+  reason: ReportReason;
+  note: string;
+  message_id: number | null;
+  message_body: string | null;
+  message_files: string[];
+  message_sent_at: number | null;
+  message_gone: boolean;
+  status: "open" | "dismissed" | "actioned";
+  resolution: string | null;
+  resolved_by: string | null;
+  created_at: number;
+}
+
+export interface ContactEntry {
+  username: string;
+  since: number;
+  /** Only for contacts, and only when both of you share it. */
+  presence: Presence | null;
+}
+
+export interface ContactList {
+  contacts: ContactEntry[];
+  incoming: ContactEntry[];
+  outgoing: ContactEntry[];
+  blocked: ContactEntry[];
+}
+
+export interface RequestResult {
+  username: string;
+  outcome: "pending" | "accepted";
+}
+
+export interface InvitePreview {
+  username: string;
+}
+
+export type ServerEvent =
+  | { type: "ready"; username: string }
+  | ({ type: "message" } & Message)
+  | { type: "error"; message: string }
+  | { type: "contact_request"; from: string }
+  | { type: "contact_accepted"; username: string }
+  | { type: "contacts_changed" }
+  | ({ type: "message_updated" } & Message)
+  | { type: "typing"; conversation_id: number; from: string }
+  | { type: "read"; conversation_id: number; reader: string; last_read_id: number }
+  | { type: "conversation_changed"; id: number }
+  | { type: "conversation_removed"; id: number }
+  | { type: "presence"; username: string; presence: Presence | null }
+  | { type: "signed_out" };

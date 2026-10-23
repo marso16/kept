@@ -1,0 +1,202 @@
+import { useEffect, useState } from "react";
+import { errorText, openChat, openMessage } from "../actions";
+import { api } from "../api";
+import { listTime } from "../format";
+import { convoTitle, setState, useStore } from "../store";
+import type { Conversation, Message } from "../types";
+import { Avatar } from "./Avatar";
+import { NewGroupDialog } from "./GroupDialogs";
+
+export function ChatsPanel() {
+  const convos = useStore((s) => s.convos);
+  const current = useStore((s) => s.current);
+  const typing = useStore((s) => s.typing);
+  const me = useStore((s) => s.session?.username);
+  const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [hits, setHits] = useState<Message[] | null>(null);
+  const [searchError, setSearchError] = useState("");
+
+  // Message search runs once typing pauses, for 2 or more characters.
+  useEffect(() => {
+    const text = query.trim();
+    setSearchError("");
+    if (text.length < 2) {
+      setHits(null);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      api.search(text).then(
+        (found) => live && setHits(found),
+        (e) => live && setSearchError(errorText(e)),
+      );
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  const q = query.trim().toLowerCase();
+  const activity = (c: Conversation) => c.last_message?.sent_at ?? c.created_at;
+  const list = Object.values(convos)
+    // Empty direct chats only show while open; empty groups always show.
+    .filter((c) => c.last_message || c.kind === "group" || c.id === current)
+    .filter((c) => convoTitle(c, me).toLowerCase().includes(q))
+    .sort((a, b) => activity(b) - activity(a));
+
+  return (
+    <>
+      <header className="panel-head panel-head-row">
+        <div>
+          <p className="eyebrow">Inbox</p>
+          <h2>Chats</h2>
+        </div>
+        <button className="btn btn-small" onClick={() => setCreating(true)}>
+          New group
+        </button>
+      </header>
+      <div className="panel-tools">
+        <input
+          className="input"
+          placeholder="Search chats and messages"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search chats and messages"
+        />
+      </div>
+      <ul className="list">
+        {list.length === 0 && (
+          <li className="list-empty">
+            {q ? (
+              "No chats match that name."
+            ) : (
+              <>
+                No chats yet.{" "}
+                <button className="link" onClick={() => setState({ panel: "contacts" })}>
+                  Add a contact
+                </button>{" "}
+                to start one.
+              </>
+            )}
+          </li>
+        )}
+        {list.map((c) => {
+          const title = convoTitle(c, me);
+          const typers = Object.entries(typing[c.id] ?? {})
+            .filter(([, until]) => until > Date.now())
+            .map(([name]) => name);
+          return (
+            <li key={c.id}>
+              <button
+                className={`row${c.id === current ? " is-active" : ""}${c.unread ? " is-unread" : ""}`}
+                onClick={() => openChat(c.id)}
+              >
+                <Avatar name={title} group={c.kind === "group"} />
+                <span className="row-main">
+                  <span className="row-top">
+                    <span className="row-name">{title}</span>
+                    <span className="row-time">{c.last_message ? listTime(c.last_message.sent_at) : ""}</span>
+                  </span>
+                  <span className="row-bottom">
+                    {typers.length ? (
+                      <span className="row-preview is-typing">
+                        {c.kind === "group" ? `${typers[0]} is typing...` : "typing..."}
+                      </span>
+                    ) : (
+                      <span className="row-preview">{preview(c, me)}</span>
+                    )}
+                    {c.unread > 0 && <span className="count">{c.unread > 99 ? "99+" : c.unread}</span>}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {q.length >= 2 && (
+        <section className="search-results" aria-live="polite">
+          <h3 className="section-title search-title">Messages</h3>
+          {searchError ? (
+            <p className="list-empty">{searchError}</p>
+          ) : hits === null ? (
+            <p className="list-empty">Searching</p>
+          ) : hits.length === 0 ? (
+            <p className="list-empty">No messages match.</p>
+          ) : (
+            <ul className="list">
+              {hits.map((m) => {
+                const convo = convos[m.conversation_id];
+                const title = convo ? convoTitle(convo, me) : "Chat";
+                return (
+                  <li key={m.id}>
+                    <button className="row hit" onClick={() => openMessage(m.conversation_id, m.id)}>
+                      <Avatar name={title} size={32} group={convo?.kind === "group"} />
+                      <span className="row-main">
+                        <span className="row-top">
+                          <span className="row-name">{title}</span>
+                          <span className="row-time">{listTime(m.sent_at)}</span>
+                        </span>
+                        <span className="hit-text">
+                          <span className="hit-from">{m.from === me ? "You" : m.from}: </span>
+                          <Highlight text={snippet(m.body, query)} query={query} />
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+      {creating && <NewGroupDialog onClose={() => setCreating(false)} />}
+    </>
+  );
+}
+
+function preview(c: Conversation, me: string | undefined): string {
+  const last = c.last_message;
+  if (!last) return c.kind === "group" ? `${c.members.length} members` : "No messages yet";
+  const who = last.from === me ? "You: " : c.kind === "group" ? `${last.from}: ` : "";
+  if (last.deleted) return `${who}Message deleted`;
+  if (!last.body && last.attachments.length) return `${who}${describeFiles(last)}`;
+  return `${who}${last.body.split("\n")[0]}`;
+}
+
+function describeFiles(m: Message): string {
+  const images = m.attachments.filter((a) => a.has_thumb).length;
+  if (images === m.attachments.length) return images === 1 ? "Photo" : `${images} photos`;
+  if (m.attachments.length === 1) return `File: ${m.attachments[0].name}`;
+  return `${m.attachments.length} files`;
+}
+
+const words = (query: string) =>
+  query
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** The part of a long message around the first match. */
+function snippet(body: string, query: string): string {
+  const flat = body.replace(/\s+/g, " ");
+  const lower = flat.toLowerCase();
+  const first = Math.min(...words(query).map((w) => lower.indexOf(w)).filter((i) => i >= 0), flat.length);
+  if (flat.length <= 90 || first === flat.length) return flat.slice(0, 90);
+  const start = Math.max(0, first - 30);
+  return `${start > 0 ? "..." : ""}${flat.slice(start, start + 90)}${start + 90 < flat.length ? "..." : ""}`;
+}
+
+/** Marks the words that start with a searched word, like the server matches. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const terms = words(query).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!terms.length) return <>{text}</>;
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${terms.join("|")})`, "giu");
+  const parts = text.split(pattern);
+  return (
+    <>
+      {parts.map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : part))}
+    </>
+  );
+}

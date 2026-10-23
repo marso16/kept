@@ -1,0 +1,534 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+
+/* ---------- type ---------- */
+.eyebrow,
+.field-label,
+.section-title {
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.mono {
+  font-family: var(--mono);
+}
+.big-mono {
+  font: 500 22px/1.3 var(--mono);
+  letter-spacing: -0.01em;
+  word-break: break-all;
+}
+.mono-line {
+  font: 13px/1.5 var(--mono);
+  word-break: break-all;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 1px dashed var(--rule-soft);
+}
+.hint {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.error {
+  font-size: 13px;
+  color: var(--signal);
+  min-height: 1.5em;
+}
+.notice {
+  font-size: 13.5px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--signal);
+  background: var(--signal-soft);
+  margin-bottom: 20px;
+}
+.link {
+  color: var(--signal);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- controls ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  font: 500 12.5px/1.2 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, transform 0.08s, box-shadow 0.08s;
+}
+.btn:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn:disabled {
+  opacity: 0.45;
+}
+.btn-primary {
+  background: var(--signal);
+  border-color: var(--ink);
+  color: var(--signal-ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--signal);
+  color: var(--signal-ink);
+  filter: brightness(1.06);
+}
+.btn-primary:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+.btn-quiet {
+  border-color: transparent;
+  color: var(--ink-2);
+}
+.btn-quiet:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.btn.is-armed {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: var(--signal-ink);
+}
+.btn-small {
+  padding: 6px 10px;
+  font-size: 11.5px;
+}
+.btn-block {
+  width: 100%;
+}
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+.icon-btn:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.field {
+  display: block;
+  margin-bottom: 16px;
+}
+.field .field-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.input {
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--card);
+  border: var(--line) solid var(--rule-soft);
+  border-radius: var(--radius);
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.input::placeholder {
+  color: var(--ink-3);
+}
+.input:focus {
+  border-color: var(--ink);
+  box-shadow: 3px 3px 0 var(--signal);
+}
+.input-row {
+  display: flex;
+  gap: 8px;
+}
+.input-row .input {
+  min-width: 0;
+}
+
+/* Square checkbox */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.check input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--card);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.check input:checked {
+  background: var(--signal);
+}
+.check input:checked::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: solid var(--signal-ink);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+/* ---------- pieces ---------- */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius);
+  color: #fffaf3;
+  font-family: var(--mono);
+  font-weight: 500;
+  user-select: none;
+}
+.count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--signal);
+  color: var(--signal-ink);
+  font: 500 11px/1 var(--mono);
+  border-radius: var(--radius);
+}
+.tag {
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 5px 7px;
+  border: 1px solid currentColor;
+}
+.tag-warn {
+  color: var(--warn);
+}
+.card {
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--hard-shadow);
+  padding: 16px;
+  margin: 0 4px 22px 0;
+  display: grid;
+  /* One column that never grows past the card, whatever is inside. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ---------- overlays ---------- */
+/* Bottom of the list panel: clear of the rail's status and of the composer. */
+.toasts {
+  position: fixed;
+  left: calc(76px + 16px);
+  bottom: 16px;
+  display: grid;
+  gap: 8px;
+  z-index: 30;
+  max-width: min(308px, calc(100vw - 32px));
+}
+.toast {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 10px 14px;
+  font-size: 14px;
+  border-left: 4px solid var(--signal);
+  animation: slide-in 0.18s ease-out;
+}
+@media (max-width: 760px) {
+  .toasts {
+    left: 16px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 19, 16, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 20;
+}
+.dialog {
+  position: relative;
+  width: min(420px, 100%);
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  box-shadow: var(--hard-shadow);
+  padding: 24px;
+  display: grid;
+  gap: 12px;
+}
+.dialog h2 {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.dialog-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.invite-who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Group dialogs */
+.dialog-wide {
+  width: min(460px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+.dialog-form {
+  display: grid;
+  gap: 10px;
+}
+.dialog-form .field {
+  margin-bottom: 4px;
+}
+.pick-list {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--rule-soft);
+  padding: 4px 10px;
+}
+.check.pick {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.pick-list li:last-child .check.pick {
+  border-bottom: 0;
+}
+select.input {
+  appearance: none;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 32px;
+}
+
+/* Account settings */
+.stack {
+  display: grid;
+  gap: 8px;
+}
+.stack .error,
+.stack .hint {
+  min-height: 0;
+}
+.card-danger {
+  border-color: var(--signal);
+  box-shadow: 4px 4px 0 var(--signal);
+}
+.card-danger .section-title {
+  color: var(--signal);
+  border-bottom-color: var(--signal);
+}
+.btn-danger {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+.btn-danger:hover:not(:disabled) {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+
+/* ---------- reporting ---------- */
+.reasons {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.reasons legend {
+  margin-bottom: 6px;
+}
+.check input[type="radio"]:checked::after {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--signal-ink);
+  transform: none;
+}
+.report-quote {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--signal);
+  background: var(--paper);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 4px;
+}
+.report-files,
+.report-meta {
+  font: 11.5px/1.4 var(--mono);
+  color: var(--ink-3);
+}
+.report-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.report-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 16px;
+}
+.report-reason {
+  font: 500 12px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+.report-note {
+  font-size: 14px;
+  font-style: italic;
+}
+.report-resolution {
+  font: 12px/1.4 var(--mono);
+  color: var(--ink-2);
+}
+.report.is-handled {
+  opacity: 0.75;
+  box-shadow: none;
+}
+.tabs-tight {
+  margin-bottom: 0;
+}
+.tabs-tight .tab {
+  margin-right: 16px;
+  padding: 6px 2px;
+  font-size: 14px;
+}
+
+/* ---------- calm mode ---------- */
+.calm-status {
+  font: 500 13px/1.4 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ok);
+}
+.calm-status.is-quiet {
+  color: var(--signal);
+}
+.calm-sub {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-soft);
+  font: 600 14px/1.4 var(--sans);
+}
+.time-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.field-inline {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+/* Time and select boxes have a built-in minimum width; let them fit the card. */
+.time-row .input,
+.input-row select.input {
+  min-width: 0;
+  width: 100%;
+}
+.time-row .input {
+  padding: 9px 8px;
+  font-variant-numeric: tabular-nums;
+}
+/* Native pickers follow the theme (dark icons on dark backgrounds otherwise). */
+.input[type="time"] {
+  color-scheme: light dark;
+}
+.card .input-row .btn {
+  flex: none;
+}

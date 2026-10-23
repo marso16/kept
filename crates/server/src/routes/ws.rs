@@ -9,18 +9,21 @@ use tokio::sync::mpsc;
 
 use crate::AppState;
 use crate::auth::{AuthUser, bearer_token};
-use crate::chat::deliver;
+use crate::chat;
 use crate::db::User;
 use crate::error::AppError;
+use crate::presence;
 
 #[derive(Deserialize)]
 struct WsQuery {
-    token: Option<String>,
+    ticket: Option<String>,
 }
 
-/// Like [`AuthUser`], but also accepts `?token=`, since browsers cannot set
-/// headers on a WebSocket handshake.
-pub struct WsUser(User);
+/// The user and the session (device) they connected with. Signed in either
+/// with an `Authorization` header (apps that can send one) or a single-use
+/// `?ticket=` from `/api/ws-ticket` (browsers, which cannot). The session
+/// token itself is never accepted in the URL, where it would be logged.
+pub struct WsUser(User, String);
 
 impl FromRequestParts<AppState> for WsUser {
     type Rejection = AppError;
@@ -29,28 +32,42 @@ impl FromRequestParts<AppState> for WsUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let query = Query::<WsQuery>::try_from_uri(&parts.uri)
+        if let Some(token) = bearer_token(parts) {
+            let auth = AuthUser::from_token(state, token).await?;
+            return Ok(WsUser(auth.user, auth.token_hash));
+        }
+        let ticket = Query::<WsQuery>::try_from_uri(&parts.uri)
             .ok()
-            .and_then(|q| q.0.token);
-        let token = bearer_token(parts)
-            .or(query.as_deref())
+            .and_then(|q| q.0.ticket)
             .ok_or(AppError::Unauthorized)?;
-        Ok(WsUser(AuthUser::from_token(state, token).await?.user))
+        let session = state
+            .tickets
+            .redeem(&ticket)
+            .ok_or(AppError::Unauthorized)?;
+        let user = state
+            .db
+            .user_by_session(&session)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        Ok(WsUser(user, session))
     }
 }
 
 pub async fn handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
-    WsUser(user): WsUser,
+    WsUser(user, session): WsUser,
 ) -> Response {
-    ws.on_upgrade(move |socket| handle_socket(socket, state, user))
+    ws.on_upgrade(move |socket| handle_socket(socket, state, user, session))
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState, user: User) {
+async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: String) {
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<ServerEvent>();
-    let conn_id = state.hub.register(user.id, tx.clone());
+    let (conn_id, first) = state.hub.register(user.id, &session, tx.clone());
+    if first && let Err(e) = presence::came_online(&state, &user).await {
+        tracing::warn!("announcing presence: {e}");
+    }
     tracing::info!(username = %user.username, conn_id, "connected");
     let _ = tx.send(ServerEvent::Ready {
         username: user.username.clone(),
@@ -72,7 +89,24 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User) {
             _ => continue,
         };
         let reply = match serde_json::from_str::<ClientEvent>(&text) {
-            Ok(ClientEvent::Send { to, body }) => deliver(&state, &user, &to, &body).await.err(),
+            Ok(ClientEvent::Send {
+                conversation_id,
+                body,
+                reply_to,
+                attachments,
+            }) => chat::deliver(
+                &state,
+                &user,
+                conversation_id,
+                &body,
+                reply_to,
+                &attachments,
+            )
+            .await
+            .err(),
+            Ok(ClientEvent::Typing { conversation_id }) => {
+                chat::typing(&state, &user, conversation_id).await.err()
+            }
             Err(e) => Some(crate::error::AppError::BadRequest(format!(
                 "invalid event: {e}"
             ))),
@@ -84,7 +118,17 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User) {
         }
     }
 
-    state.hub.unregister(user.id, conn_id);
+    let last = state.hub.unregister(user.id, conn_id);
+    if last && let Err(e) = presence::went_offline(&state, &user).await {
+        tracing::warn!("announcing presence: {e}");
+    }
     writer.abort();
     tracing::info!(username = %user.username, conn_id, "disconnected");
+}
+
+/// A single-use ticket for opening the live connection from a browser.
+pub async fn ticket(State(state): State<AppState>, auth: AuthUser) -> axum::Json<proto::WsTicket> {
+    axum::Json(proto::WsTicket {
+        ticket: state.tickets.issue(&auth.token_hash),
+    })
 }

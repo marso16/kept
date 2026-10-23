@@ -1,52 +1,57 @@
+//! Serves the React app from frontend/dist, embedded into the binary at build
+//! time (in debug builds it is read from disk, so `npm run build` is enough).
+
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use rust_embed::RustEmbed;
 
-macro_rules! assets {
-    ($($path:literal),* $(,)?) => {
-        &[$(($path, include_str!(concat!("../web/", $path)))),*]
-    };
-}
-
-const ASSETS: &[(&str, &str)] = assets![
-    "index.html",
-    "css/base.css",
-    "css/auth.css",
-    "css/layout.css",
-    "css/chat.css",
-    "css/modal.css",
-    "css/responsive.css",
-    "js/main.js",
-    "js/util.js",
-    "js/state.js",
-    "js/api.js",
-    "js/auth.js",
-    "js/sidebar.js",
-    "js/chat.js",
-    "js/composer.js",
-    "js/picker.js",
-    "js/socket.js",
-];
+#[derive(RustEmbed)]
+#[folder = "../../frontend/dist"]
+#[allow_missing = true]
+struct Assets;
 
 pub async fn serve(uri: Uri) -> Response {
-    let path = match uri.path().trim_start_matches('/') {
-        "" => "index.html",
-        p => p,
-    };
-    let Some((_, body)) = ASSETS.iter().find(|(p, _)| *p == path) else {
+    let path = uri.path().trim_start_matches('/');
+    if path.starts_with("api/") || path == "ws" {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    if let Some(response) = asset(path) {
+        return response;
+    }
+    // Paths like /add/<code> belong to the app; a missing file stays a 404.
+    let looks_like_file = path
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| last.contains('.'));
+    if looks_like_file {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    asset("index.html").unwrap_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The web app is not built yet. Run `npm install && npm run build` in frontend/.",
+        )
+            .into_response()
+    })
+}
+
+fn asset(path: &str) -> Option<Response> {
+    let path = if path.is_empty() { "index.html" } else { path };
+    let file = Assets::get(path)?;
+    // Vite puts a content hash in every file name under assets/, so they never change.
+    let cache = if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
     };
-    let content_type = match path.rsplit('.').next() {
-        Some("html") => "text/html; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        _ => "application/octet-stream",
-    };
-    (
-        [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "no-cache"),
-        ],
-        *body,
+    Some(
+        (
+            [
+                (header::CONTENT_TYPE, file.metadata.mimetype().to_owned()),
+                (header::CACHE_CONTROL, cache.to_owned()),
+            ],
+            file.data,
+        )
+            .into_response(),
     )
-        .into_response()
 }

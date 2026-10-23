@@ -1,0 +1,183 @@
+import { type FormEvent, type ReactNode, useState } from "react";
+import { addMember, createGroup, errorText, leaveGroup, removeMember, renameGroup } from "../actions";
+import { useStore } from "../store";
+import type { Conversation } from "../types";
+import { Avatar } from "./Avatar";
+import { ConfirmButton } from "./ConfirmButton";
+import { CloseIcon } from "./Icons";
+
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
+      <div className="dialog dialog-wide">
+        <button className="icon-btn dialog-close" onClick={onClose} aria-label="Close">
+          <CloseIcon />
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Pick a name and some of your contacts. */
+export function NewGroupDialog({ onClose }: { onClose: () => void }) {
+  const contacts = useStore((s) => s.contacts.contacts);
+  const [title, setTitle] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await createGroup(title, picked);
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title="New group" onClose={onClose}>
+      <form onSubmit={submit} className="dialog-form">
+        <p className="eyebrow">New group</p>
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={64} autoFocus />
+        </label>
+        <p className="field-label">People ({picked.length} picked)</p>
+        {contacts.length === 0 ? (
+          <p className="hint">You need contacts first. Only your contacts can be added to a group.</p>
+        ) : (
+          <ul className="list pick-list">
+            {contacts.map((c) => (
+              <li key={c.username}>
+                <label className="check pick">
+                  <input
+                    type="checkbox"
+                    checked={picked.includes(c.username)}
+                    onChange={(e) =>
+                      setPicked((p) => (e.target.checked ? [...p, c.username] : p.filter((u) => u !== c.username)))
+                    }
+                  />
+                  <Avatar name={c.username} size={28} />
+                  <span>{c.username}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="error">{error}</p>
+        <div className="card-actions">
+          <button className="btn btn-primary" disabled={busy || !title.trim() || picked.length === 0}>
+            Create group
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Members, and for the owner: rename, add and remove. Anyone can leave. */
+export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClose: () => void }) {
+  const me = useStore((s) => s.session?.username);
+  const contacts = useStore((s) => s.contacts.contacts);
+  const owner = convo.members.some((m) => m.username === me && m.role === "owner");
+  const [title, setTitle] = useState(convo.title ?? "");
+  const [adding, setAdding] = useState("");
+  const inGroup = new Set(convo.members.map((m) => m.username));
+  const addable = contacts.filter((c) => !inGroup.has(c.username));
+
+  return (
+    <Dialog title="Group info" onClose={onClose}>
+      <p className="eyebrow">Group</p>
+      {owner ? (
+        <form
+          className="input-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (title.trim() && title !== convo.title) void renameGroup(convo.id, title);
+          }}
+        >
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={64} />
+          <button className="btn" disabled={!title.trim() || title === convo.title}>
+            Rename
+          </button>
+        </form>
+      ) : (
+        <h2>{convo.title}</h2>
+      )}
+
+      <h3 className="section-title">
+        Members <span className="section-count">{convo.members.length}</span>
+      </h3>
+      <ul className="list">
+        {convo.members.map((m) => (
+          <li key={m.username} className="contact">
+            <span className="contact-name">
+              <Avatar name={m.username} size={28} />
+              {m.username === me ? `${m.username} (you)` : m.username}
+              {m.role === "owner" && <span className="tag">Owner</span>}
+            </span>
+            {owner && m.username !== me && (
+              <ConfirmButton
+                className="btn btn-quiet btn-small"
+                label="Remove"
+                confirmLabel="Remove?"
+                onConfirm={() => void removeMember(convo.id, m.username)}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {owner && addable.length > 0 && (
+        <form
+          className="input-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (adding) void addMember(convo.id, adding).then(() => setAdding(""));
+          }}
+        >
+          <select className="input" value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Contact to add">
+            <option value="">Add one of your contacts</option>
+            {addable.map((c) => (
+              <option key={c.username} value={c.username}>
+                {c.username}
+              </option>
+            ))}
+          </select>
+          <button className="btn" disabled={!adding}>
+            Add
+          </button>
+        </form>
+      )}
+
+      <div className="card-actions">
+        <ConfirmButton
+          className="btn"
+          label="Leave group"
+          confirmLabel="Leave for good?"
+          onConfirm={() => {
+            onClose();
+            void leaveGroup(convo.id);
+          }}
+        />
+      </div>
+      {owner && <p className="hint">If you leave, the longest-standing member becomes the owner.</p>}
+    </Dialog>
+  );
+}

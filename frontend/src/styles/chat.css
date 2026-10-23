@@ -1,0 +1,646 @@
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: var(--line) solid var(--ink);
+  background: var(--paper);
+}
+.chat-who {
+  flex: 1;
+  min-width: 0;
+}
+.chat-name {
+  font-weight: 600;
+  font-size: 16px;
+}
+.chat-sub {
+  font: 11px/1.4 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.chat-sub.is-online {
+  color: var(--ok);
+}
+.chat-sub.is-typing {
+  color: var(--signal);
+}
+.back {
+  display: none;
+  margin-left: -8px;
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 24px 12px;
+  display: flex;
+  flex-direction: column;
+}
+.messages > :first-child {
+  margin-top: auto;
+}
+.messages-note {
+  text-align: center;
+  font: 12px/1 var(--mono);
+  color: var(--ink-3);
+  padding: 10px 0;
+}
+.messages-start {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px 0 18px;
+  text-align: center;
+}
+.messages-start-name {
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.day-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 8px;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.day-label::before,
+.day-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rule-soft);
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 10px;
+}
+.msg.is-joined {
+  margin-top: 3px;
+}
+.msg.is-mine {
+  align-items: flex-end;
+}
+/* The actions float over the message, so they never take space from the bubble. */
+.msg-body {
+  position: relative;
+  display: flex;
+  max-width: min(78%, 640px);
+}
+.msg.is-mine .msg-body {
+  justify-content: flex-end;
+}
+.bubble {
+  min-width: 0;
+  cursor: default;
+  padding: 8px 12px 7px;
+  border-radius: var(--radius);
+  background: var(--theirs);
+  border: 1px solid var(--rule-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg.is-mine .bubble {
+  background: var(--mine);
+  color: var(--mine-ink);
+  border-color: var(--mine);
+}
+/* A small notch marks the first bubble of each group. */
+.msg:not(.is-joined) .bubble {
+  border-top-left-radius: 0;
+  box-shadow: -3px -3px 0 0 var(--ink-3);
+}
+.msg.is-mine:not(.is-joined) .bubble {
+  border-top-left-radius: var(--radius);
+  border-top-right-radius: 0;
+  box-shadow: 3px -3px 0 0 var(--signal);
+}
+.bubble-text.is-deleted {
+  font-style: italic;
+  opacity: 0.6;
+}
+.msg.is-flash .bubble {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+  transition: outline-color 0.3s;
+}
+
+/* Quoted message inside a reply */
+.quote {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  margin: 2px 0 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--signal);
+  background: var(--paper-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.msg.is-mine .quote {
+  background: rgba(127, 122, 108, 0.22);
+}
+.quote-from {
+  font: 500 10.5px/1.6 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.quote-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+/* Reply, edit, delete: shown on hover, keyboard focus, or a tap on phones */
+/* A small toolbar along the bubble's top edge, on the side the bubble sits. */
+.msg-actions {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% - 6px);
+  left: 0;
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+.msg.is-mine .msg-actions {
+  left: auto;
+  right: 0;
+}
+.msg:hover .msg-actions,
+.msg.is-selected .msg-actions,
+.msg-actions:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.msg-action {
+  padding: 4px 7px;
+  background: var(--card);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.msg-action:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.msg-action.is-armed {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: var(--signal-ink);
+}
+.receipt {
+  margin-top: 4px;
+  font: 500 10px/1 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.receipt.is-seen {
+  color: var(--signal);
+}
+
+.bubble-time {
+  float: right;
+  margin: 6px -2px -2px 12px;
+  font: 10.5px/1 var(--mono);
+  opacity: 0.55;
+  user-select: none;
+}
+
+.composer-wrap {
+  border-top: 1px solid var(--rule-soft);
+}
+.draft-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 20px 0;
+  padding: 4px 4px 4px 10px;
+  border-left: 3px solid var(--signal);
+  background: var(--paper-2);
+}
+.draft-label {
+  flex: none;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+.draft-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+}
+.composer textarea {
+  flex: 1;
+  resize: none;
+  padding: 11px 12px;
+  max-height: 168px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  outline: none;
+  line-height: 1.4;
+}
+.composer textarea:focus {
+  box-shadow: 3px 3px 0 var(--signal);
+}
+.composer textarea::placeholder {
+  color: var(--ink-3);
+}
+.send {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--signal);
+  color: var(--signal-ink);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s, opacity 0.12s;
+}
+.send:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+.send:disabled {
+  opacity: 0.35;
+}
+.composer-closed {
+  padding: 16px 20px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+  color: var(--ink-2);
+  background: var(--paper-2);
+}
+
+@media (max-width: 760px) {
+  .back {
+    display: grid;
+  }
+  .chat-head {
+    padding: 10px 14px;
+  }
+  .messages {
+    padding: 12px 14px 8px;
+  }
+  .msg-body {
+    max-width: 88%;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .msg.is-mine .msg-body {
+    align-items: flex-end;
+  }
+  /* Phones have no hover: actions appear under a message once it is tapped. */
+  .msg-actions,
+  .msg.is-mine .msg-actions {
+    position: static;
+    display: none;
+    flex-wrap: wrap;
+    margin-top: 4px;
+  }
+  .msg.is-selected .msg-actions {
+    display: flex;
+  }
+  .draft-bar {
+    margin: 8px 12px 0;
+  }
+  .composer {
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Sender name above a run of messages in a group */
+.msg-sender {
+  margin: 0 0 3px 2px;
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+/* ---------- attachments ---------- */
+.files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+.file-grid {
+  display: grid;
+  gap: 3px;
+  width: 300px;
+  /* Never wider than the bubble it sits in. */
+  max-width: 100%;
+}
+.file-grid.is-multi {
+  grid-template-columns: 1fr 1fr;
+}
+.file-grid.is-multi .thumb {
+  aspect-ratio: 1 / 1 !important;
+}
+.thumb {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  overflow: hidden;
+  background: var(--paper-2);
+  border-radius: var(--radius);
+  cursor: zoom-in;
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.thumb-loading {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--paper-2) 0 8px,
+    var(--rule-soft) 8px 9px
+  );
+}
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 260px;
+  max-width: 100%;
+  padding: 7px 8px;
+  text-align: left;
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+}
+.msg.is-mine .file-row {
+  background: rgba(127, 122, 108, 0.22);
+  border-color: transparent;
+  color: inherit;
+}
+.file-row:hover {
+  border-color: var(--signal);
+}
+.file-ext {
+  flex: none;
+  min-width: 38px;
+  padding: 7px 4px;
+  text-align: center;
+  font: 500 10px/1 var(--mono);
+  letter-spacing: 0.06em;
+  background: var(--ink);
+  color: var(--paper);
+}
+.msg.is-mine .file-ext {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+.file-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.file-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-size {
+  font: 11px/1.4 var(--mono);
+  opacity: 0.7;
+}
+
+/* Files waiting to be sent */
+.pending {
+  list-style: none;
+  margin: 10px 20px 0;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.pending-item {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 220px;
+  padding: 6px 4px 6px 6px;
+  background: var(--card);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.pending-item.is-error {
+  border-color: var(--signal);
+}
+.pending-item.is-error .file-size {
+  color: var(--signal);
+  opacity: 1;
+}
+.pending-preview {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+}
+.pending-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.pending-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--signal);
+  transform-origin: left;
+  transition: transform 0.15s linear;
+}
+.composer .attach {
+  height: 44px;
+  width: 40px;
+  flex: none;
+}
+
+/* Dropping files on a chat */
+.chat.is-dropping .messages {
+  outline: 2px dashed var(--signal);
+  outline-offset: -10px;
+}
+
+/* Full-size image viewer */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: rgba(14, 14, 12, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 16px 16px;
+}
+.lightbox-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 16px;
+  color: #ece7da;
+  background: #0e0e0c;
+  border-bottom: 1px solid #33322c;
+}
+.lightbox-bar .icon-btn {
+  color: #ece7da;
+}
+.lightbox-bar .icon-btn:hover {
+  background: #23231f;
+}
+.lightbox-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  box-shadow: 6px 6px 0 #000;
+}
+.lightbox-loading {
+  color: #b9b3a3;
+  font: 12px/1 var(--mono);
+}
+
+@media (max-width: 760px) {
+  .pending {
+    margin: 8px 12px 0;
+  }
+}
+
+/* ---------- reactions ---------- */
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  background: var(--card);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reaction:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+.reaction.is-mine {
+  border-color: var(--signal);
+  background: var(--signal-soft);
+}
+.reaction-count {
+  font: 500 11px/1 var(--mono);
+  color: var(--ink-2);
+}
+.react-tray {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 3px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.react-pick {
+  width: 34px;
+  height: 34px;
+  font-size: 19px;
+  border-radius: var(--radius);
+}
+.react-pick:hover {
+  background: var(--paper-2);
+}
+
+/* Download progress along the bottom of a file row */
+.file-row {
+  position: relative;
+  overflow: hidden;
+}
+.file-row.is-downloading {
+  border-color: var(--signal);
+}
+.file-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--rule-soft);
+}
+.file-progress span {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+  transform-origin: left;
+  transition: transform 0.15s linear;
+}

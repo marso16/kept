@@ -22,33 +22,466 @@ pub struct ErrorBody {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub id: i64,
+    pub conversation_id: i64,
     pub from: String,
-    pub to: String,
+    /// Empty when the message was deleted.
     pub body: String,
     pub sent_at: i64,
+    /// The message this one answers, if any.
+    #[serde(default)]
+    pub reply_to: Option<ReplyPreview>,
+    /// Unix milliseconds of the last edit.
+    #[serde(default)]
+    pub edited_at: Option<i64>,
+    #[serde(default)]
+    pub deleted: bool,
+    /// Files and images sent with the message (removed when it is deleted).
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+    /// Grouped by emoji, in the order they were first used.
+    #[serde(default)]
+    pub reactions: Vec<Reaction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub emoji: String,
+    /// Who reacted with it.
+    pub users: Vec<String>,
+}
+
+/// React to a message. Sending the emoji you already used removes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReactRequest {
+    pub emoji: String,
+}
+
+/// A stored file. Download it from `/api/attachments/{id}` (and
+/// `/api/attachments/{id}/thumb` when `has_thumb`), authenticated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: i64,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+    /// Images only.
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub has_thumb: bool,
+}
+
+/// A short-lived link the browser can load directly (see `/api/attachments/{id}/link`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileLink {
+    pub url: String,
+}
+
+/// Single-use ticket for opening the live connection: `/ws?ticket=...`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WsTicket {
+    pub ticket: String,
+}
+
+/// Largest file you can upload.
+pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+/// Most files one message can carry.
+pub const MAX_ATTACHMENTS_PER_MESSAGE: usize = 10;
+
+/// Enough of the quoted message to draw a reply without fetching it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyPreview {
+    pub id: i64,
+    pub from: String,
+    /// Shortened; empty when the quoted message was deleted.
+    pub body: String,
+    pub deleted: bool,
+}
+
+/// How long after sending a message can still be edited.
+pub const EDIT_WINDOW_MS: i64 = 15 * 60 * 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationKind {
+    Direct,
+    Group,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Created the group (or inherited it); can rename it and add or remove people.
+    Owner,
+    Member,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub username: String,
+    pub role: Role,
+    /// Newest message this member has read; drives read receipts. Always 0
+    /// for others when receipts are not shared both ways.
+    pub last_read_id: i64,
+    /// Whether this member's read position is shown to you (both of you
+    /// share read receipts).
+    #[serde(default)]
+    pub shares_receipts: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Conversation {
-    pub peer: String,
-    pub last_message: Message,
+    pub id: i64,
+    pub kind: ConversationKind,
+    /// Group name. None for direct chats: show the other member's name.
+    pub title: Option<String>,
+    /// Everyone in it, you included.
+    pub members: Vec<Member>,
+    pub last_message: Option<Message>,
+    /// Messages from others you have not read yet.
+    pub unread: i64,
+    /// Unix milliseconds; orders conversations that have no messages yet.
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenDirect {
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateGroup {
+    pub title: String,
+    /// Usernames of your contacts to add.
+    pub members: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenameGroup {
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddMember {
+    pub username: String,
+}
+
+/// Most people a group can hold.
+pub const MAX_GROUP_MEMBERS: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendRequest {
+    #[serde(default)]
     pub body: String,
+    #[serde(default)]
+    pub reply_to: Option<i64>,
+    /// Ids of files you uploaded to this conversation and have not sent yet.
+    #[serde(default)]
+    pub attachments: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EditRequest {
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadRequest {
+    /// Everything in the conversation up to and including this message id is read.
+    pub up_to: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Presence {
+    pub online: bool,
+    /// Unix milliseconds when they were last connected; None if never or online.
+    pub last_seen: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresenceSetting {
+    pub show: bool,
+}
+
+/// The signed-in user's own details.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub username: String,
+    /// "username.NNNN", the only way others can find this user.
+    pub handle: String,
+    /// Secret part of the user's invite link.
+    pub invite_code: String,
+    /// Whether contacts can see when you are online.
+    #[serde(default)]
+    pub show_presence: bool,
+    /// Can review reports (set with ADMIN_USERS on the server).
+    #[serde(default)]
+    pub is_admin: bool,
+    /// Whether others can see when you read their messages (reciprocal).
+    #[serde(default)]
+    pub show_read_receipts: bool,
+}
+
+/// Calm mode: when notifications stay quiet, and who may still break through.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalmSettings {
+    pub quiet_enabled: bool,
+    /// Local time, "HH:MM".
+    pub quiet_start: String,
+    pub quiet_end: String,
+    /// IANA name, such as "Asia/Beirut".
+    pub timezone: String,
+    /// Notifications paused until this Unix-millisecond moment.
+    pub paused_until: Option<i64>,
+    /// Quiet right now (quiet hours or a pause).
+    pub quiet_now: bool,
+    /// Contacts who still notify you while it is quiet.
+    pub break_through: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuietHours {
+    pub enabled: bool,
+    pub start: String,
+    pub end: String,
+    pub timezone: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PauseNotifications {
+    /// How long to pause; 0 resumes notifications now.
+    pub minutes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReceiptSetting {
+    pub show: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactRequestBody {
+    pub handle: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestOutcome {
+    /// Waiting for the other person to accept.
+    Pending,
+    /// You are now contacts (they had already asked you, or it was an invite link).
+    Accepted,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestResult {
+    pub username: String,
+    pub outcome: RequestOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactEntry {
+    pub username: String,
+    /// Unix milliseconds of the last change (request sent, accepted, blocked).
+    pub since: i64,
+    /// Only for accepted contacts, and only when both of you share presence.
+    #[serde(default)]
+    pub presence: Option<Presence>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ContactList {
+    pub contacts: Vec<ContactEntry>,
+    /// Requests others sent you.
+    pub incoming: Vec<ContactEntry>,
+    /// Requests you sent that are still waiting.
+    pub outgoing: Vec<ContactEntry>,
+    pub blocked: Vec<ContactEntry>,
+}
+
+/// The server's public key for Web Push; None when push is not set up.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushInfo {
+    pub public_key: Option<String>,
+}
+
+/// What a browser's `PushSubscription.toJSON()` gives (minus fields we ignore).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushSubscription {
+    pub endpoint: String,
+    pub keys: PushKeys,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushKeys {
+    pub p256dh: String,
+    pub auth: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemovePush {
+    pub endpoint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangePassword {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteAccount {
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Sessions {
+    /// Signed-in devices other than this one.
+    pub others: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportReason {
+    Spam,
+    Harassment,
+    Inappropriate,
+    Impersonation,
+    Other,
+}
+
+impl ReportReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReportReason::Spam => "spam",
+            ReportReason::Harassment => "harassment",
+            ReportReason::Inappropriate => "inappropriate",
+            ReportReason::Impersonation => "impersonation",
+            ReportReason::Other => "other",
+        }
+    }
+}
+
+/// Report a message (`message_id`) or a person (`username`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReportRequest {
+    #[serde(default)]
+    pub message_id: Option<i64>,
+    #[serde(default)]
+    pub username: Option<String>,
+    pub reason: ReportReason,
+    #[serde(default)]
+    pub note: String,
+    /// Also block the reported person.
+    #[serde(default)]
+    pub block: bool,
+}
+
+/// A report as moderators see it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReportView {
+    pub id: i64,
+    pub reporter: String,
+    pub reported: String,
+    pub reported_suspended: bool,
+    pub reason: String,
+    pub note: String,
+    /// Copy of the reported message, if a message was reported.
+    pub message_id: Option<i64>,
+    pub message_body: Option<String>,
+    pub message_files: Vec<String>,
+    pub message_sent_at: Option<i64>,
+    /// The message has since been deleted (by its sender or a moderator).
+    pub message_gone: bool,
+    pub status: String,
+    pub resolution: Option<String>,
+    pub resolved_by: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportAction {
+    /// Nothing to do.
+    Dismiss,
+    /// Delete the reported message for everyone.
+    DeleteMessage,
+    /// Sign the reported person out everywhere and stop them signing in.
+    Suspend,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolveReport {
+    pub action: ReportAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvitePreview {
+    pub username: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientEvent {
-    Send { to: String, body: String },
+    Send {
+        conversation_id: i64,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        reply_to: Option<i64>,
+        #[serde(default)]
+        attachments: Vec<i64>,
+    },
+    /// Sent while composing; the server forwards it to the other members.
+    Typing { conversation_id: i64 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerEvent {
-    Ready { username: String },
+    Ready {
+        username: String,
+    },
     Message(Message),
-    Error { message: String },
+    Error {
+        message: String,
+    },
+    /// Someone sent you a contact request.
+    ContactRequest {
+        from: String,
+    },
+    /// You and `username` are now contacts.
+    ContactAccepted {
+        username: String,
+    },
+    /// Your contact list changed in some other way; fetch it again.
+    ContactsChanged,
+    /// A message was edited or deleted; replace it by id.
+    MessageUpdated(Message),
+    /// `from` is typing in the conversation. Lasts a few seconds unless repeated.
+    Typing {
+        conversation_id: i64,
+        from: String,
+    },
+    /// `reader` has read the conversation up to `last_read_id`. Members get it
+    /// as a read receipt; the reader's other devices use it to clear unread.
+    Read {
+        conversation_id: i64,
+        reader: String,
+        last_read_id: i64,
+    },
+    /// A conversation was created, renamed, or its members changed; fetch it again.
+    ConversationChanged {
+        id: i64,
+    },
+    /// You left or were removed from a conversation.
+    ConversationRemoved {
+        id: i64,
+    },
+    /// This device's session was ended elsewhere (password change, "sign out
+    /// other devices", or account deletion). The client should sign out.
+    SignedOut,
+    /// A contact came online or went offline. None means they stopped sharing it.
+    Presence {
+        username: String,
+        presence: Option<Presence>,
+    },
 }

@@ -1,57 +1,195 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, bail};
-use proto::Conversation;
+use proto::{
+    ContactEntry, ContactList, ContactRequestBody, Conversation, ConversationKind, CreateGroup,
+    OpenDirect, Profile, RequestOutcome, RequestResult, SendRequest,
+};
+use reqwest::Method;
 
 use crate::api::Api;
 use crate::display::{HELP, format_time, print_message};
 
-pub async fn run(
-    api: &Api,
-    current: &mut Option<String>,
-    command: &str,
-    arg: &str,
-) -> anyhow::Result<()> {
-    let me = api.username.as_str();
+/// The open conversation and the names of the ones we know about.
+#[derive(Default)]
+pub struct Chats {
+    pub current: Option<i64>,
+    pub titles: HashMap<i64, String>,
+}
+
+impl Chats {
+    pub fn title(&self, id: i64) -> String {
+        self.titles
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| format!("chat {id}"))
+    }
+
+    fn remember(&mut self, c: &Conversation, me: &str) -> String {
+        let title = match c.kind {
+            ConversationKind::Group => c.title.clone().unwrap_or_else(|| "group".into()),
+            ConversationKind::Direct => c
+                .members
+                .iter()
+                .find(|m| m.username != me)
+                .map_or_else(|| me.to_owned(), |m| m.username.clone()),
+        };
+        self.titles.insert(c.id, title.clone());
+        title
+    }
+
+    pub async fn refresh(&mut self, api: &Api) -> anyhow::Result<Vec<Conversation>> {
+        let list: Vec<Conversation> = api.get("/api/conversations").await?;
+        for c in &list {
+            self.remember(c, &api.username);
+        }
+        Ok(list)
+    }
+
+    /// Makes `c` the open conversation and prints its recent history.
+    async fn open(&mut self, api: &Api, c: &Conversation) -> anyhow::Result<()> {
+        let title = self.remember(c, &api.username);
+        self.current = Some(c.id);
+        println!("--- {title} ---");
+        for m in &api.history(c.id, 20).await? {
+            print_message(m, &api.username, self);
+        }
+        Ok(())
+    }
+}
+
+pub async fn run(api: &Api, chats: &mut Chats, command: &str, arg: &str) -> anyhow::Result<()> {
     match command {
         "/help" => println!("{HELP}"),
-        "/users" => {
-            let users: Vec<String> = api.get("/api/users").await?;
-            println!("users: {}", users.join(", "));
+        "/me" => {
+            let me: Profile = api.get("/api/me").await?;
+            println!("handle:      {}", me.handle);
+            println!("invite link: {}/add/{}", api.base, me.invite_code);
+        }
+        "/add" if !arg.is_empty() => {
+            let result: RequestResult = match arg.split_once("/add/") {
+                Some((_, code)) => {
+                    api.post(&format!("/api/invites/{code}"), &serde_json::json!({}))
+                        .await?
+                }
+                None => {
+                    let body = ContactRequestBody {
+                        handle: arg.to_owned(),
+                    };
+                    api.post("/api/contacts/requests", &body).await?
+                }
+            };
+            match result.outcome {
+                RequestOutcome::Accepted => {
+                    println!("you and {0} are now contacts; /chat {0}", result.username)
+                }
+                RequestOutcome::Pending => println!("request sent to {}", result.username),
+            }
+        }
+        "/contacts" => {
+            let list: ContactList = api.get("/api/contacts").await?;
+            let show = |title: &str, entries: &[ContactEntry]| {
+                if !entries.is_empty() {
+                    let names: Vec<_> = entries.iter().map(|e| e.username.as_str()).collect();
+                    println!("{title}: {}", names.join(", "));
+                }
+            };
+            show("contacts", &list.contacts);
+            show("requests for you", &list.incoming);
+            show("waiting on", &list.outgoing);
+            show("blocked", &list.blocked);
+            if list.contacts.is_empty() && list.incoming.is_empty() && list.outgoing.is_empty() {
+                println!("no contacts yet; share your handle from /me");
+            }
+        }
+        "/accept" | "/decline" | "/remove" | "/block" | "/unblock" if !arg.is_empty() => {
+            let (method, path) = match command {
+                "/accept" => (Method::POST, format!("/api/contacts/{arg}/accept")),
+                "/decline" => (Method::POST, format!("/api/contacts/{arg}/decline")),
+                "/remove" => (Method::DELETE, format!("/api/contacts/{arg}")),
+                "/block" => (Method::PUT, format!("/api/contacts/{arg}/block")),
+                _ => (Method::DELETE, format!("/api/contacts/{arg}/block")),
+            };
+            api.send_empty(method, &path).await?;
+            println!("done");
         }
         "/convos" => {
-            let convos: Vec<Conversation> = api.get("/api/conversations").await?;
+            let convos = chats.refresh(api).await?;
             if convos.is_empty() {
                 println!("no conversations yet");
             }
             for c in convos {
-                let m = &c.last_message;
-                println!(
-                    "{:<16} [{}] {}: {}",
-                    c.peer,
-                    format_time(m.sent_at),
-                    m.from,
-                    m.body
+                let unread = if c.unread > 0 {
+                    format!(" ({} unread)", c.unread)
+                } else {
+                    String::new()
+                };
+                let last = c.last_message.as_ref().map_or_else(
+                    || "no messages yet".to_owned(),
+                    |m| format!("[{}] {}: {}", format_time(m.sent_at), m.from, m.body),
                 );
+                println!("{:>4}  {:<20} {last}{unread}", c.id, chats.title(c.id));
             }
         }
         "/chat" if !arg.is_empty() => {
-            let history = api.history(arg, 20).await?;
-            *current = Some(arg.to_owned());
-            println!("--- conversation with {arg} ---");
-            for m in &history {
-                print_message(m, me, current.as_deref());
-            }
+            let c: Conversation = api
+                .post(
+                    "/api/conversations/direct",
+                    &OpenDirect {
+                        username: arg.to_owned(),
+                    },
+                )
+                .await?;
+            chats.open(api, &c).await?;
+        }
+        "/open" if !arg.is_empty() => {
+            let id: i64 = arg.parse().context("usage: /open <number from /convos>")?;
+            let c: Conversation = api.get(&format!("/api/conversations/{id}")).await?;
+            chats.open(api, &c).await?;
+        }
+        "/group" if !arg.is_empty() => {
+            let Some((title, people)) = arg.rsplit_once(' ') else {
+                bail!("usage: /group <name> <user,user,...>");
+            };
+            let request = CreateGroup {
+                title: title.trim().to_owned(),
+                members: people.split(',').map(|u| u.trim().to_owned()).collect(),
+            };
+            let c: Conversation = api.post("/api/groups", &request).await?;
+            chats.open(api, &c).await?;
+        }
+        "/attach" if !arg.is_empty() => {
+            let Some(id) = chats.current else {
+                bail!("no open conversation; use /chat <user> or /open <number>")
+            };
+            let (path, caption) = arg.split_once(' ').unwrap_or((arg, ""));
+            let bytes = tokio::fs::read(path)
+                .await
+                .with_context(|| format!("reading {path}"))?;
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
+            let file = api.upload(id, &name, bytes).await?;
+            let request = SendRequest {
+                body: caption.trim().to_owned(),
+                reply_to: None,
+                attachments: vec![file.id],
+            };
+            let _: proto::Message = api
+                .post(&format!("/api/conversations/{id}/messages"), &request)
+                .await?;
         }
         "/history" => {
-            let Some(peer) = current.as_deref() else {
-                bail!("no open conversation; use /chat <user>")
+            let Some(id) = chats.current else {
+                bail!("no open conversation; use /chat <user> or /open <number>")
             };
             let limit = if arg.is_empty() {
                 50
             } else {
                 arg.parse().context("usage: /history [n]")?
             };
-            for m in &api.history(peer, limit).await? {
-                print_message(m, me, Some(peer));
+            for m in &api.history(id, limit).await? {
+                print_message(m, &api.username, chats);
             }
         }
         _ => println!("unknown command; type /help"),
