@@ -46,19 +46,20 @@
   color: var(--signal);
 }
 
+/* Logo and name: the bookmark in the text colour, the name in spaced mono. */
 .wordmark {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  font: 500 13px/1 var(--mono);
-  letter-spacing: 0.16em;
+}
+.wordmark-text {
+  font: 600 16px/1 var(--mono);
+  letter-spacing: 0.22em;
   text-transform: uppercase;
 }
-.wordmark-mark {
-  width: 14px;
-  height: 14px;
-  background: var(--signal);
-  display: inline-block;
+.logo {
+  display: block;
+  flex: none;
 }
 
 .auth-panel {

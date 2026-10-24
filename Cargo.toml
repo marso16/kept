@@ -1,3 +1,12 @@
 [workspace]
 resolver = "2"
 members = ["crates/proto", "crates/server", "crates/client"]
+
+# Faster debug builds: full debug info for every library made the server
+# binary about 240 MB and linking slow. Keep line numbers for our own code
+# (useful panics and backtraces) and drop debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

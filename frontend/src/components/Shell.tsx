@@ -4,6 +4,7 @@ import { ChatsPanel } from "./ChatsPanel";
 import { ChatView } from "./ChatView";
 import { ContactsPanel } from "./ContactsPanel";
 import { ChatIcon, FlagIcon, IdIcon, PeopleIcon } from "./Icons";
+import { Logo, Wordmark } from "./Logo";
 import { ProfilePanel } from "./ProfilePanel";
 import { ReportsPanel } from "./ReportsPanel";
 
@@ -30,8 +31,9 @@ export function Shell() {
   return (
     <div className={`shell${current ? " has-chat" : ""}`}>
       <nav className="rail" aria-label="Sections">
-        <div className="rail-mark" title="Kept">
-          <span className="wordmark-mark" aria-hidden="true" />
+        <div className="rail-brand" title="Kept">
+          <Logo size={30} />
+          <span className="rail-name">Kept</span>
         </div>
         {nav.map(({ panel: p, label, icon: Icon }) => {
           const count = p === "contacts" ? requests : p === "chats" ? unread : 0;
@@ -55,6 +57,10 @@ export function Shell() {
       </nav>
 
       <aside className="panel">
+        {/* Phones: the rail is a bottom bar, so the name sits on top instead. */}
+        <div className="brand-bar">
+          <Wordmark size={20} />
+        </div>
         {panel === "chats" && <ChatsPanel />}
         {panel === "contacts" && <ContactsPanel />}
         {panel === "profile" && <ProfilePanel />}

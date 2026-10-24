@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#1b1a17"/><path d="M7 9h18v11H15l-5 4v-4H7z" fill="#f2eee3"/><rect x="21" y="5" width="6" height="6" fill="#d9480f"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Kept: a bookmark (what you keep) on ink, with the signal-colour square pinned to its corner. -->
+  <rect width="32" height="32" fill="#1b1a17"/>
+  <path d="M9 6h14v20l-7-5.5L9 26z" fill="#f2eee3"/>
+  <rect x="19.5" y="3" width="7" height="7" fill="#d9480f"/>
+</svg>

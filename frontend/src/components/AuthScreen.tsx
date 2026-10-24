@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { errorText, signIn } from "../actions";
 import { useStore } from "../store";
+import { Wordmark } from "./Logo";
 
 type Mode = "login" | "register";
 
@@ -34,10 +35,7 @@ export function AuthScreen() {
   return (
     <main className="auth">
       <section className="auth-pitch">
-        <div className="wordmark">
-          <span className="wordmark-mark" aria-hidden="true" />
-          Kept
-        </div>
+        <Wordmark size={26} />
         <h1>Talk only with people you choose.</h1>
         <ol className="auth-points">
           <li>

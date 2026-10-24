@@ -19,7 +19,8 @@ self.addEventListener("push", (event) => {
         body: data.body || "You have a new message",
         tag: data.tag,
         renotify: Boolean(data.tag),
-        icon: "/favicon.svg",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
         data: { url: data.url || "/" },
       });
     })(),

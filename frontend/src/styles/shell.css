@@ -14,15 +14,25 @@
   padding: 14px 0;
   gap: 4px;
 }
-.rail-mark {
+.rail-brand {
   display: grid;
-  place-items: center;
-  height: 44px;
-  margin-bottom: 14px;
+  justify-items: center;
+  gap: 6px;
+  padding: 4px 0 14px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(233, 228, 214, 0.12);
+  color: var(--rail-ink);
 }
-.rail-mark .wordmark-mark {
-  width: 18px;
-  height: 18px;
+.rail-name {
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  /* Letter spacing adds space after the last letter too; even it out. */
+  padding-left: 0.24em;
+}
+/* Only on phones, where the rail turns into a bottom bar. */
+.brand-bar {
+  display: none;
 }
 .rail-btn {
   position: relative;
@@ -281,9 +291,19 @@ button.contact-name:hover {
     padding: 0 0 env(safe-area-inset-bottom);
     gap: 0;
   }
-  .rail-mark,
+  .rail-brand,
   .rail-status {
     display: none;
+  }
+  .brand-bar {
+    display: flex;
+    align-items: center;
+    padding: 14px 20px 12px;
+    border-bottom: var(--line) solid var(--ink);
+    background: var(--paper);
+  }
+  .brand-bar .wordmark-text {
+    font-size: 14px;
   }
   .rail-btn {
     flex: 1;

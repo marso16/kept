@@ -1,0 +1,27 @@
+cargo run -p server
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
+     Running `target/debug/server`
+[2m2026-10-23T22:15:48.269862Z[0m [32m INFO[0m [2msqlx::postgres::notice[0m[2m:[0m relation "_sqlx_migrations" already exists, skipping
+[2m2026-10-23T22:15:48.279331Z[0m [32m INFO[0m [2mserver[0m[2m:[0m attachments enabled
+[2m2026-10-23T22:15:48.308224Z[0m [32m INFO[0m [2mserver[0m[2m:[0m push notifications enabled
+[2m2026-10-23T22:15:48.308527Z[0m [32m INFO[0m [2mserver[0m[2m:[0m listening on 127.0.0.1:8090
+[2m2026-10-23T22:16:16.529797Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m0
+[2m2026-10-23T22:16:21.626817Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m0
+[2m2026-10-23T22:21:29.969951Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m1
+[2m2026-10-23T22:21:53.168950Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m4 [3mresolution[0m[2m=[0m"dismissed"
+[2m2026-10-23T22:21:54.198530Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m3 [3mresolution[0m[2m=[0m"dismissed"
+[2m2026-10-23T22:21:54.831716Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m2 [3mresolution[0m[2m=[0m"dismissed"
+[2m2026-10-23T22:21:55.678897Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m1 [3mresolution[0m[2m=[0m"dismissed"
+[2m2026-10-23T22:22:08.063618Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report filed [3mreporter[0m[2m=[0mmarcelino [3mreported[0m[2m=[0mjoekey [3mreason[0m[2m=[0m"spam"
+[2m2026-10-23T22:22:27.878797Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m5 [3mresolution[0m[2m=[0m"dismissed"
+[2m2026-10-23T22:24:17.544080Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m2
+[2m2026-10-23T22:24:19.066875Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m2
+[2m2026-10-23T22:24:19.510443Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m3
+[2m2026-10-23T22:24:25.178562Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m3
+[2m2026-10-23T22:24:27.779963Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m1
+[2m2026-10-23T22:24:28.805000Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m4
+[2m2026-10-23T22:25:20.849960Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m4
+[2m2026-10-24T07:16:46.522721Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m5
+[2m2026-10-24T07:17:10.394124Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m5
+[2m2026-10-24T07:17:59.453780Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m6
+[2m2026-10-24T07:18:01.218034Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m6
