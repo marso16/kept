@@ -95,7 +95,10 @@ async fn main() -> anyhow::Result<()> {
                         print_message(&m, &api.username, &chats);
                     }
                     Ok(ServerEvent::Error { message }) => println!("error: {message}"),
-                    Ok(ServerEvent::ContactRequest { from }) => {
+                    Ok(ServerEvent::ContactRequest { from, note }) => {
+                        if let Some(note) = note {
+                            println!("{from} says: {note}");
+                        }
                         println!("contact request from {from}: /accept {from} or /decline {from}");
                     }
                     Ok(ServerEvent::ConversationChanged { .. }) => {

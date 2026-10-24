@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
-import { copy, errorText, newHandle, newInvite, setPresenceVisible, setReceiptsVisible, signOut, toast } from "../actions";
+import { copy, errorText, newHandle, setPresenceVisible, setReceiptsVisible, signOut, toast } from "../actions";
 import { type PushStatus, disablePush, enablePush, pushStatus } from "../push";
 import { useStore } from "../store";
 import { AccountCard } from "./AccountCard";
 import { CalmCard } from "./CalmCard";
 import { Avatar } from "./Avatar";
 import { ConfirmButton } from "./ConfirmButton";
+import { InviteCard } from "./InviteCard";
 
 export function ProfilePanel() {
   const profile = useStore((s) => s.profile);
   const username = useStore((s) => s.session?.username ?? "");
-  const link = profile ? `${location.origin}/add/${profile.invite_code}` : "";
 
   return (
     <>
@@ -46,20 +46,7 @@ export function ProfilePanel() {
           </div>
         </section>
 
-        <section className="card">
-          <h3 className="section-title">Invite link</h3>
-          <p className="mono-line">{link || "..."}</p>
-          <p className="hint">
-            Anyone who opens this link becomes your contact right away, no request needed. Replace it if it spreads
-            too far.
-          </p>
-          <div className="card-actions">
-            <button className="btn" disabled={!link} onClick={() => copy(link, "Link")}>
-              Copy link
-            </button>
-            <ConfirmButton label="Replace link" confirmLabel="Old link stops working" onConfirm={newInvite} />
-          </div>
-        </section>
+        <InviteCard />
 
         <NotificationsCard />
 

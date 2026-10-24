@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use anyhow::{Context, bail};
 use proto::{
     ContactEntry, ContactList, ContactRequestBody, Conversation, ConversationKind, CreateGroup,
-    OpenDirect, Profile, RequestOutcome, RequestResult, SendRequest,
+    InviteLink, NewInvite, OpenDirect, Profile, RequestOutcome, RequestResult, SendRequest,
 };
 use reqwest::Method;
 
@@ -66,15 +66,37 @@ pub async fn run(api: &Api, chats: &mut Chats, command: &str, arg: &str) -> anyh
             println!("handle:      {}", me.handle);
             println!("invite link: {}/add/{}", api.base, me.invite_code);
         }
+        "/invite" => {
+            let mut options = NewInvite {
+                max_uses: None,
+                expires_in_hours: None,
+            };
+            for word in arg.split_whitespace() {
+                match word {
+                    "once" => options.max_uses = Some(1),
+                    "1h" => options.expires_in_hours = Some(1),
+                    "24h" => options.expires_in_hours = Some(24),
+                    "7d" => options.expires_in_hours = Some(24 * 7),
+                    "30d" => options.expires_in_hours = Some(24 * 30),
+                    _ => bail!("usage: /invite [once] [1h|24h|7d|30d]"),
+                }
+            }
+            let link: InviteLink = api.post("/api/me/invites", &options).await?;
+            println!("invite link: {}/add/{}", api.base, link.code);
+        }
         "/add" if !arg.is_empty() => {
-            let result: RequestResult = match arg.split_once("/add/") {
+            let (target, note) = arg
+                .split_once(' ')
+                .map_or((arg, None), |(t, n)| (t, Some(n.trim().to_owned())));
+            let result: RequestResult = match target.split_once("/add/") {
                 Some((_, code)) => {
                     api.post(&format!("/api/invites/{code}"), &serde_json::json!({}))
                         .await?
                 }
                 None => {
                     let body = ContactRequestBody {
-                        handle: arg.to_owned(),
+                        handle: target.to_owned(),
+                        note,
                     };
                     api.post("/api/contacts/requests", &body).await?
                 }
@@ -96,6 +118,11 @@ pub async fn run(api: &Api, chats: &mut Chats, command: &str, arg: &str) -> anyh
             };
             show("contacts", &list.contacts);
             show("requests for you", &list.incoming);
+            for entry in &list.incoming {
+                if let Some(note) = &entry.note {
+                    println!("  {} says: {note}", entry.username);
+                }
+            }
             show("waiting on", &list.outgoing);
             show("blocked", &list.blocked);
             if list.contacts.is_empty() && list.incoming.is_empty() && list.outgoing.is_empty() {

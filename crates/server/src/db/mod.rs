@@ -1,6 +1,7 @@
 mod account;
 mod attachments;
 mod calm;
+mod consent;
 mod contacts;
 mod conversations;
 mod messages;

@@ -66,3 +66,23 @@ export const FlagIcon = () => (
     <path d="M5 21V4M5 4h12l-2 4 2 4H5" />
   </Icon>
 );
+export const MicIcon = () => (
+  <Icon>
+    <path d="M9 3h6v10H9zM5 11v2a7 7 0 0 0 14 0v-2M12 20v2" />
+  </Icon>
+);
+export const PlayIcon = () => (
+  <Icon fill="currentColor" stroke="none">
+    <path d="M7 4l13 8-13 8z" />
+  </Icon>
+);
+export const PauseIcon = () => (
+  <Icon fill="currentColor" stroke="none">
+    <path d="M6 4h4v16H6zM14 4h4v16h-4z" />
+  </Icon>
+);
+export const MoreIcon = () => (
+  <Icon fill="currentColor" stroke="none">
+    <path d="M4 10.5h3v3H4zM10.5 10.5h3v3h-3zM17 10.5h3v3h-3z" />
+  </Icon>
+);

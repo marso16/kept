@@ -68,7 +68,22 @@ pub struct Attachment {
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub has_thumb: bool,
+    /// Set for voice messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
 }
+
+/// A recorded voice message's length and the bars to draw for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Voice {
+    pub duration_ms: i32,
+    /// Loudness per bar, 0 to 255, at most `MAX_WAVEFORM_BARS`.
+    pub waveform: Vec<u8>,
+}
+
+/// Longest voice message: five minutes.
+pub const MAX_VOICE_MS: i32 = 5 * 60 * 1000;
+pub const MAX_WAVEFORM_BARS: usize = 128;
 
 /// A short-lived link the browser can load directly (see `/api/attachments/{id}/link`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -260,7 +275,13 @@ pub struct ReceiptSetting {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContactRequestBody {
     pub handle: String,
+    /// A short hello, so they know who is asking.
+    #[serde(default)]
+    pub note: Option<String>,
 }
+
+/// Longest note that can go with a contact request.
+pub const MAX_NOTE_CHARS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -285,6 +306,53 @@ pub struct ContactEntry {
     /// Only for accepted contacts, and only when both of you share presence.
     #[serde(default)]
     pub presence: Option<Presence>,
+    /// The note sent with a request that is still waiting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// For accepted contacts: what you allow this person to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boundaries: Option<Boundaries>,
+}
+
+/// What you allow one contact to do. Both start allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Boundaries {
+    /// They may add you to groups.
+    pub groups: bool,
+    /// They may see when you are online (mutual, like the global setting).
+    pub status: bool,
+}
+
+impl Default for Boundaries {
+    fn default() -> Self {
+        Self {
+            groups: true,
+            status: true,
+        }
+    }
+}
+
+/// An extra invite link: for a few people, for a while, or both.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InviteLink {
+    pub code: String,
+    /// How many people joined through it.
+    pub uses: i32,
+    /// None means any number of people.
+    pub max_uses: Option<i32>,
+    /// Unix milliseconds; None means it never expires.
+    pub expires_at: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewInvite {
+    /// 1 for a link that works for one person; None for any number.
+    #[serde(default)]
+    pub max_uses: Option<i32>,
+    /// None for a link that never expires.
+    #[serde(default)]
+    pub expires_in_hours: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -447,6 +515,8 @@ pub enum ServerEvent {
     /// Someone sent you a contact request.
     ContactRequest {
         from: String,
+        #[serde(default)]
+        note: Option<String>,
     },
     /// You and `username` are now contacts.
     ContactAccepted {

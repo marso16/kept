@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use proto::{ContactList, ContactRequestBody, RequestResult};
+use proto::{Boundaries, ContactList, ContactRequestBody, RequestResult};
 
 use crate::AppState;
 use crate::auth::AuthUser;
@@ -26,7 +26,7 @@ pub async fn request(
     Json(body): Json<ContactRequestBody>,
 ) -> Result<Json<RequestResult>, AppError> {
     Ok(Json(
-        contacts::request_by_handle(&state, &auth.user, &body.handle).await?,
+        contacts::request_by_handle(&state, &auth.user, &body.handle, body.note.as_deref()).await?,
     ))
 }
 
@@ -72,5 +72,15 @@ pub async fn unblock(
     Path(username): Path<String>,
 ) -> Result<StatusCode, AppError> {
     contacts::unblock(&state, &auth.user, &username).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn boundaries(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(username): Path<String>,
+    Json(body): Json<Boundaries>,
+) -> Result<StatusCode, AppError> {
+    contacts::set_boundaries(&state, &auth.user, &username, body).await?;
     Ok(StatusCode::NO_CONTENT)
 }

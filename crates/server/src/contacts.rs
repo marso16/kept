@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use proto::{RequestOutcome, RequestResult, ServerEvent};
+use proto::{
+    Boundaries, InviteLink, MAX_NOTE_CHARS, NewInvite, RequestOutcome, RequestResult, ServerEvent,
+};
 
 use crate::AppState;
 use crate::db::User;
@@ -14,6 +16,10 @@ use crate::push::{self, Notification};
 const HOUR: Duration = Duration::from_secs(3600);
 /// Handle lookups per user per hour, found or not, so handles cannot be guessed by brute force.
 const LOOKUPS_PER_HOUR: usize = 20;
+/// Extra invite links that can be active at once.
+const MAX_ACTIVE_INVITES: usize = 20;
+/// Choices for how long an extra link works: an hour, a day, a week, a month.
+const INVITE_HOURS: [i64; 4] = [1, 24, 24 * 7, 24 * 30];
 
 pub fn format_handle(username: &str, discriminator: i16) -> String {
     format!("{username}.{discriminator:04}")
@@ -42,11 +48,29 @@ fn notify(state: &AppState, user_id: i64, event: ServerEvent) {
     state.hub.send(user_id, &event);
 }
 
+/// Trims the note, drops control characters, and treats blank as no note.
+fn clean_note(note: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(note) = note else { return Ok(None) };
+    let note: String = note
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if note.chars().count() > MAX_NOTE_CHARS {
+        return Err(AppError::BadRequest(format!(
+            "a note can be at most {MAX_NOTE_CHARS} characters"
+        )));
+    }
+    Ok((!note.is_empty()).then_some(note))
+}
+
 pub async fn request_by_handle(
     state: &AppState,
     me: &User,
     handle: &str,
+    note: Option<&str>,
 ) -> Result<RequestResult, AppError> {
+    let note = clean_note(note)?;
     limit(state, me)?;
     let (name, discriminator) = parse_handle(handle)
         .ok_or_else(|| AppError::BadRequest("a handle looks like name.1234".into()))?;
@@ -55,10 +79,15 @@ pub async fn request_by_handle(
         .user_by_handle(name, discriminator)
         .await?
         .ok_or_else(|| AppError::NotFound("no one has that handle".into()))?;
-    request(state, me, &target).await
+    request(state, me, &target, note.as_deref()).await
 }
 
-async fn request(state: &AppState, me: &User, target: &User) -> Result<RequestResult, AppError> {
+async fn request(
+    state: &AppState,
+    me: &User,
+    target: &User,
+    note: Option<&str>,
+) -> Result<RequestResult, AppError> {
     if target.id == me.id {
         return Err(AppError::BadRequest("that is your own handle".into()));
     }
@@ -67,7 +96,7 @@ async fn request(state: &AppState, me: &User, target: &User) -> Result<RequestRe
         outcome: RequestOutcome::Pending,
     });
     let Some(row) = state.db.contact_between(me.id, target.id).await? else {
-        return send_fresh_request(state, me, target).await;
+        return send_fresh_request(state, me, target, note).await;
     };
     let they_asked = row.requester_id == target.id;
     match row.status.as_str() {
@@ -76,7 +105,7 @@ async fn request(state: &AppState, me: &User, target: &User) -> Result<RequestRe
         "pending" if they_asked => connect(state, me, target).await,
         "pending" => pending,
         // You declined them earlier and changed your mind: this is your request now.
-        "declined" if they_asked => send_fresh_request(state, me, target).await,
+        "declined" if they_asked => send_fresh_request(state, me, target, note).await,
         // They declined you; keep that private and keep looking pending.
         "declined" => pending,
         "blocked" if row.blocked_by == Some(me.id) => {
@@ -91,16 +120,15 @@ async fn send_fresh_request(
     state: &AppState,
     me: &User,
     target: &User,
+    note: Option<&str>,
 ) -> Result<RequestResult, AppError> {
-    state
-        .db
-        .put_contact(me.id, target.id, "pending", None)
-        .await?;
+    state.db.put_request(me.id, target.id, note).await?;
     notify(
         state,
         target.id,
         ServerEvent::ContactRequest {
             from: me.username.clone(),
+            note: note.map(str::to_owned),
         },
     );
     notify(state, me.id, ServerEvent::ContactsChanged);
@@ -111,7 +139,10 @@ async fn send_fresh_request(
         if quiet { Vec::new() } else { vec![target.id] },
         Notification {
             title: "New contact request".into(),
-            body: format!("{} wants to connect with you", me.username),
+            body: match note {
+                Some(note) => format!("{} wants to connect: {note}", me.username),
+                None => format!("{} wants to connect with you", me.username),
+            },
             tag: "contacts".into(),
             url: "/?panel=contacts".into(),
         },
@@ -163,7 +194,7 @@ pub async fn accept_invite(
     me: &User,
     code: &str,
 ) -> Result<RequestResult, AppError> {
-    let owner = invite_owner(state, me, code).await?;
+    let (owner, extra) = find_invite(state, me, code).await?;
     if owner.id == me.id {
         return Err(AppError::BadRequest("that is your own invite link".into()));
     }
@@ -181,17 +212,96 @@ pub async fn accept_invite(
             username: owner.username,
             outcome: RequestOutcome::Pending,
         }),
-        _ => connect(state, me, &owner).await,
+        _ => {
+            // Only a link that actually connects someone counts as used.
+            if extra && !state.db.use_invite(code).await? {
+                return Err(invalid_invite());
+            }
+            connect(state, me, &owner).await
+        }
     }
 }
 
-pub async fn invite_owner(state: &AppState, me: &User, code: &str) -> Result<User, AppError> {
+fn invalid_invite() -> AppError {
+    AppError::NotFound("this invite link is invalid, used up, expired or was replaced".into())
+}
+
+/// The owner of a usable link, and whether it is an extra (limited) link.
+async fn find_invite(state: &AppState, me: &User, code: &str) -> Result<(User, bool), AppError> {
     limit(state, me)?;
-    state
+    if let Some(owner) = state.db.user_by_invite_code(code).await? {
+        return Ok((owner, false));
+    }
+    let owner = state.db.extra_invite_owner(code).await?;
+    owner.map(|o| (o, true)).ok_or_else(invalid_invite)
+}
+
+pub async fn invite_owner(state: &AppState, me: &User, code: &str) -> Result<User, AppError> {
+    Ok(find_invite(state, me, code).await?.0)
+}
+
+pub async fn create_invite(
+    state: &AppState,
+    me: &User,
+    options: &NewInvite,
+) -> Result<InviteLink, AppError> {
+    if options.max_uses.is_some_and(|n| !(1..=100).contains(&n)) {
+        return Err(AppError::BadRequest(
+            "a link can be for 1 to 100 people".into(),
+        ));
+    }
+    if options
+        .expires_in_hours
+        .is_some_and(|h| !INVITE_HOURS.contains(&h))
+    {
+        return Err(AppError::BadRequest(
+            "a link can last an hour, a day, a week or a month".into(),
+        ));
+    }
+    if state.db.active_invites(me.id).await?.len() >= MAX_ACTIVE_INVITES {
+        return Err(AppError::Conflict(format!(
+            "you can have {MAX_ACTIVE_INVITES} extra links at once; revoke one first"
+        )));
+    }
+    let link = state
         .db
-        .user_by_invite_code(code)
-        .await?
-        .ok_or_else(|| AppError::NotFound("this invite link is invalid or was replaced".into()))
+        .create_invite(
+            me.id,
+            &crate::auth::new_invite_code(),
+            options.max_uses,
+            options.expires_in_hours,
+        )
+        .await?;
+    Ok(link)
+}
+
+pub async fn revoke_invite(state: &AppState, me: &User, code: &str) -> Result<(), AppError> {
+    if state.db.revoke_invite(me.id, code).await? {
+        Ok(())
+    } else {
+        Err(AppError::NotFound("no such invite link".into()))
+    }
+}
+
+/// What you allow one contact. Changing status sharing changes what both of
+/// you see, so both lists refresh.
+pub async fn set_boundaries(
+    state: &AppState,
+    me: &User,
+    username: &str,
+    boundaries: Boundaries,
+) -> Result<(), AppError> {
+    let peer = other(state, username).await?;
+    if !state.db.are_contacts(me.id, peer.id).await? {
+        return Err(AppError::NotFound("no such contact".into()));
+    }
+    let before = state.db.boundaries(me.id, peer.id).await?;
+    state.db.set_boundaries(me.id, peer.id, boundaries).await?;
+    notify(state, me.id, ServerEvent::ContactsChanged);
+    if before.status != boundaries.status {
+        notify(state, peer.id, ServerEvent::ContactsChanged);
+    }
+    Ok(())
 }
 
 /// Looks up the other side of an existing relationship by username.
@@ -280,6 +390,17 @@ pub async fn unblock(state: &AppState, me: &User, username: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_are_tidied() {
+        assert_eq!(clean_note(None).unwrap(), None);
+        assert_eq!(clean_note(Some("   ")).unwrap(), None);
+        assert_eq!(
+            clean_note(Some(" hi\nthere ")).unwrap().as_deref(),
+            Some("hi there")
+        );
+        assert!(clean_note(Some(&"x".repeat(MAX_NOTE_CHARS + 1))).is_err());
+    }
 
     #[test]
     fn handles_round_trip() {

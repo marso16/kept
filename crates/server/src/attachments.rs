@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use proto::{Attachment, MAX_ATTACHMENT_BYTES};
+use proto::{Attachment, MAX_ATTACHMENT_BYTES, MAX_VOICE_MS, MAX_WAVEFORM_BARS, Voice};
 
 use crate::AppState;
 use crate::auth::new_token;
@@ -57,12 +57,30 @@ fn clean_mime(mime: Option<&str>) -> String {
     }
 }
 
+/// A voice message must be audio, with a sensible length and waveform.
+fn check_voice(voice: &Voice, mime: &str) -> Result<(), AppError> {
+    if !mime.starts_with("audio/") {
+        return Err(AppError::BadRequest("a voice message must be audio".into()));
+    }
+    if !(1..=MAX_VOICE_MS).contains(&voice.duration_ms) {
+        return Err(AppError::BadRequest(format!(
+            "a voice message can be at most {} minutes",
+            MAX_VOICE_MS / 60_000
+        )));
+    }
+    if voice.waveform.len() > MAX_WAVEFORM_BARS {
+        return Err(AppError::BadRequest("the waveform is too long".into()));
+    }
+    Ok(())
+}
+
 pub async fn upload(
     state: &AppState,
     me: &User,
     conversation_id: i64,
     name: &str,
     claimed_mime: Option<&str>,
+    voice: Option<Voice>,
     bytes: Vec<u8>,
 ) -> Result<Attachment, AppError> {
     let storage = storage(state)?;
@@ -93,6 +111,9 @@ pub async fn upload(
         Some(img) => img.mime.to_owned(),
         None => clean_mime(claimed_mime),
     };
+    if let Some(voice) = &voice {
+        check_voice(voice, &mime)?;
+    }
     storage.put(&key, &bytes, &mime).await?;
     if let Some(img) = &image {
         storage
@@ -113,6 +134,7 @@ pub async fn upload(
             width: image.as_ref().map(|i| i.width as i32),
             height: image.as_ref().map(|i| i.height as i32),
             has_thumb: image.is_some(),
+            voice: voice.as_ref(),
         })
         .await;
     match saved {

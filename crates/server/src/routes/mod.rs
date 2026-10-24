@@ -31,6 +31,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/me/export", get(me::export))
         .route("/api/me/handle", post(me::new_handle))
         .route("/api/me/invite", post(me::new_invite))
+        .route(
+            "/api/me/invites",
+            get(invites::list_mine).post(invites::create),
+        )
+        .route("/api/me/invites/{code}", delete(invites::revoke))
         .route("/api/me/presence", put(me::set_presence))
         .route("/api/me/receipts", put(me::receipts))
         .route("/api/me/calm", get(me::calm))
@@ -45,6 +50,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/contacts/{username}", delete(contacts::remove))
         .route("/api/contacts/{username}/accept", post(contacts::accept))
         .route("/api/contacts/{username}/decline", post(contacts::decline))
+        .route(
+            "/api/contacts/{username}/boundaries",
+            put(contacts::boundaries),
+        )
         .route(
             "/api/contacts/{username}/block",
             put(contacts::block).delete(contacts::unblock),

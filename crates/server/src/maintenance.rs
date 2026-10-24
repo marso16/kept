@@ -26,6 +26,9 @@ pub fn spawn(state: AppState) {
             if let Err(e) = state.db.delete_expired_sessions().await {
                 tracing::warn!("removing expired sessions: {e}");
             }
+            if let Err(e) = state.db.delete_dead_invites().await {
+                tracing::warn!("removing old invite links: {e}");
+            }
             if state.storage.is_some() {
                 match state.db.take_stale_uploads(UNSENT_UPLOAD_HOURS).await {
                     Ok(files) => delete_files(&state, files),

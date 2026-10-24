@@ -33,6 +33,14 @@ export interface Attachment {
   width: number | null;
   height: number | null;
   has_thumb: boolean;
+  /** Set for voice messages. */
+  voice?: Voice;
+}
+
+export interface Voice {
+  duration_ms: number;
+  /** Loudness per bar, 0 to 255. */
+  waveform: number[];
 }
 
 /** Match the server's limits. */
@@ -135,7 +143,30 @@ export interface ContactEntry {
   since: number;
   /** Only for contacts, and only when both of you share it. */
   presence: Presence | null;
+  /** The note sent with a request that is still waiting. */
+  note?: string;
+  /** For contacts: what you allow this person to do. */
+  boundaries?: Boundaries;
 }
+
+/** What you allow one contact to do. Both start allowed. */
+export interface Boundaries {
+  /** They may add you to groups. */
+  groups: boolean;
+  /** They may see when you are online (works both ways). */
+  status: boolean;
+}
+
+/** An extra invite link: for a few people, for a while, or both. */
+export interface InviteLink {
+  code: string;
+  uses: number;
+  max_uses: number | null;
+  expires_at: number | null;
+  created_at: number;
+}
+
+export const MAX_NOTE_CHARS = 200;
 
 export interface ContactList {
   contacts: ContactEntry[];
@@ -157,7 +188,7 @@ export type ServerEvent =
   | { type: "ready"; username: string }
   | ({ type: "message" } & Message)
   | { type: "error"; message: string }
-  | { type: "contact_request"; from: string }
+  | { type: "contact_request"; from: string; note?: string | null }
   | { type: "contact_accepted"; username: string }
   | { type: "contacts_changed" }
   | ({ type: "message_updated" } & Message)

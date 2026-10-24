@@ -1,9 +1,10 @@
-import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   closeChat,
   contactAction,
   deleteMessage,
   editMessage,
+  errorText,
   loadOlder,
   notifyTyping,
   react,
@@ -12,7 +13,8 @@ import {
 } from "../actions";
 import { uploadFile } from "../api";
 import { humanSize } from "../files";
-import { clock, dayLabel, lastSeen, startOfDay } from "../format";
+import { MAX_VOICE_MS, type Recorder, micError, startRecording, voiceTime } from "../voice";
+import { clock, dayLabel, lastSeen, lastSeenShort, startOfDay } from "../format";
 import { chatOf, convoTitle, otherMember, setState, typingIn, useStore } from "../store";
 import {
   type Attachment,
@@ -29,7 +31,7 @@ import { Avatar } from "./Avatar";
 import { ConfirmButton } from "./ConfirmButton";
 import { GroupInfoDialog } from "./GroupDialogs";
 import { ReportDialog, type ReportTarget } from "./ReportDialog";
-import { AttachIcon, BackIcon, CloseIcon, SendIcon } from "./Icons";
+import { AttachIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, SendIcon } from "./Icons";
 
 const MAX_CHARS = 4000;
 /** Messages from one person this close together are drawn as one group. */
@@ -38,10 +40,17 @@ const GROUP_MS = 5 * 60 * 1000;
 /** What the composer is doing besides writing a new message. */
 type Draft = { mode: "reply" | "edit"; message: Message } | null;
 
-function statusLine(presence: Presence | null): string {
+/** The status under a contact's name, with a shorter form for small screens. */
+function statusLine(presence: Presence | null): ReactNode {
   if (!presence) return "Contact";
   if (presence.online) return "Online";
-  return presence.last_seen ? `Last seen ${lastSeen(presence.last_seen)}` : "Contact";
+  if (!presence.last_seen) return "Contact";
+  return (
+    <>
+      <span className="sub-long">Last seen {lastSeen(presence.last_seen)}</span>
+      <span className="sub-short">Seen {lastSeenShort(presence.last_seen)}</span>
+    </>
+  );
 }
 
 function typingLine(names: string[], group: boolean): string {
@@ -69,13 +78,26 @@ function ChatScreen({ convo }: { convo: Conversation }) {
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const [dropped, setDropped] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // The small-screen menu closes on any click outside it.
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menu]);
+  useEffect(() => setMenu(false), [convo.id]);
   const title = convoTitle(convo, me);
   const typers = Object.entries(typingMap)
     .filter(([, until]) => until > Date.now())
     .map(([name]) => name);
   const canWrite = group || !!contact;
 
-  let sub: string;
+  let sub: ReactNode;
   if (typers.length) sub = typingLine(typers, group);
   else if (group) sub = `${convo.members.length} members`;
   else sub = contact ? statusLine(contact.presence) : "Not a contact";
@@ -114,27 +136,52 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           </p>
         </div>
         {!online && <span className="tag tag-warn">Reconnecting</span>}
-        {group && (
-          <button className="btn btn-quiet btn-small" onClick={() => setInfo(true)}>
-            Info
+        {/* Inline on wide screens; behind the "more" button on small ones. */}
+        <div ref={menuRef} className={`head-actions${menu ? " is-open" : ""}`}>
+          <button
+            className="icon-btn head-more"
+            onClick={() => setMenu(!menu)}
+            aria-label="More actions"
+            aria-expanded={menu}
+          >
+            <MoreIcon />
           </button>
-        )}
-        {peer && peer !== me && (
-          <button className="btn btn-quiet btn-small" onClick={() => setReporting({ username: peer })}>
-            Report
-          </button>
-        )}
-        {peer && contact && (
-          <ConfirmButton
-            className="btn btn-quiet btn-small"
-            label="Block"
-            confirmLabel="Block them?"
-            onConfirm={() => {
-              void contactAction("block", peer);
-              closeChat();
-            }}
-          />
-        )}
+          <div className="head-menu">
+            {group && (
+              <button
+                className="btn btn-quiet btn-small"
+                onClick={() => {
+                  setMenu(false);
+                  setInfo(true);
+                }}
+              >
+                Info
+              </button>
+            )}
+            {peer && peer !== me && (
+              <button
+                className="btn btn-quiet btn-small"
+                onClick={() => {
+                  setMenu(false);
+                  setReporting({ username: peer });
+                }}
+              >
+                Report
+              </button>
+            )}
+            {peer && contact && (
+              <ConfirmButton
+                className="btn btn-quiet btn-small"
+                label="Block"
+                confirmLabel="Block them?"
+                onConfirm={() => {
+                  void contactAction("block", peer);
+                  closeChat();
+                }}
+              />
+            )}
+          </div>
+        </div>
       </header>
       <MessageList convo={convo} canWrite={canWrite} onDraft={setDraft} onReport={setReporting} />
       {canWrite ? (
@@ -492,6 +539,9 @@ function Composer({
   const editing = draft?.mode === "edit";
   const uploading = pending.some((p) => !p.done && !p.error);
   const ready = pending.filter((p) => p.done).map((p) => p.done!.id);
+  const [recorder, setRecorder] = useState<Recorder | null>(null);
+  const [voiceProgress, setVoiceProgress] = useState<number | null>(null);
+  const showMic = !editing && !text.trim() && pending.length === 0;
 
   useLayoutEffect(() => {
     const el = area.current;
@@ -512,18 +562,57 @@ function Composer({
     onTakeDropped();
   }, [dropped]);
 
-  // Leaving the chat cancels unfinished uploads and frees previews.
+  // Leaving the chat cancels unfinished uploads and recordings, and frees previews.
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const recorderRef = useRef(recorder);
+  recorderRef.current = recorder;
   useEffect(
     () => () => {
       for (const p of pendingRef.current) {
         if (!p.done) p.abort();
         if (p.preview) URL.revokeObjectURL(p.preview);
       }
+      recorderRef.current?.discard();
     },
     [],
   );
+
+  async function startVoice() {
+    try {
+      setRecorder(await startRecording());
+    } catch (e) {
+      toast(micError(e));
+    }
+  }
+
+  function discardVoice() {
+    recorder?.discard();
+    setRecorder(null);
+  }
+
+  /** Stops recording, uploads, and sends the voice message on its own. */
+  async function finishVoice() {
+    const rec = recorderRef.current;
+    if (!rec) return;
+    setRecorder(null);
+    const replyTo = draft?.mode === "reply" ? draft.message.id : undefined;
+    try {
+      const { file, voice } = await rec.finish();
+      if (voice.duration_ms < 700) {
+        toast("That was too short to send.");
+        return;
+      }
+      setVoiceProgress(0);
+      const done = await uploadFile(convo.id, file, setVoiceProgress, voice).promise;
+      sendMessage(convo.id, "", replyTo, [done.id]);
+      if (replyTo) setDraft(null);
+    } catch (e) {
+      toast(`Voice message not sent: ${errorText(e)}`);
+    } finally {
+      setVoiceProgress(null);
+    }
+  }
 
   function update(key: number, patch: Partial<Pending>) {
     setPending((list) => list.map((p) => (p.key === key ? { ...p, ...patch } : p)));
@@ -612,11 +701,16 @@ function Composer({
           <span className="draft-label">
             {editing ? "Editing" : `Replying to ${draft.message.from === me ? "yourself" : draft.message.from}`}
           </span>
-          <span className="draft-text">{draft.message.body || "Attachment"}</span>
+          <span className="draft-text">{draft.message.body || attachmentLabel(draft.message)}</span>
           <button className="icon-btn" onClick={cancel} aria-label="Cancel">
             <CloseIcon />
           </button>
         </div>
+      )}
+      {voiceProgress !== null && (
+        <p className="voice-sending">
+          <MicIcon /> Sending voice message {Math.round(voiceProgress * 100)}%
+        </p>
       )}
       {pending.length > 0 && (
         <ul className="pending">
@@ -660,34 +754,107 @@ function Composer({
             e.target.value = "";
           }}
         />
-        <button
-          type="button"
-          className="icon-btn attach"
-          onClick={() => picker.current?.click()}
-          disabled={editing}
-          aria-label="Attach files"
-          title="Attach files (you can also paste or drop them)"
-        >
-          <AttachIcon />
-        </button>
-        <textarea
-          ref={area}
-          rows={1}
-          value={text}
-          maxLength={MAX_CHARS}
-          placeholder={editing ? "Edit your message" : ready.length ? "Add a caption" : `Message ${title}`}
-          onChange={(e) => {
-            setText(e.target.value);
-            if (!editing && e.target.value) notifyTyping(convo.id);
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          autoFocus={window.matchMedia("(min-width: 761px)").matches}
-        />
-        <button className="send" disabled={!canSend} aria-label={editing ? "Save edit" : "Send"}>
-          <SendIcon />
-        </button>
+        {recorder ? (
+          <>
+            <RecordingBar recorder={recorder} onDiscard={discardVoice} onLimit={() => void finishVoice()} />
+            <button type="button" className="send" onClick={() => void finishVoice()} aria-label="Send voice message">
+              <SendIcon />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="icon-btn attach"
+              onClick={() => picker.current?.click()}
+              disabled={editing}
+              aria-label="Attach files"
+              title="Attach files (you can also paste or drop them)"
+            >
+              <AttachIcon />
+            </button>
+            <textarea
+              ref={area}
+              rows={1}
+              value={text}
+              maxLength={MAX_CHARS}
+              placeholder={editing ? "Edit your message" : ready.length ? "Add a caption" : `Message ${title}`}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (!editing && e.target.value) notifyTyping(convo.id);
+              }}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              autoFocus={window.matchMedia("(min-width: 761px)").matches}
+            />
+            {showMic ? (
+              <button
+                type="button"
+                className="send mic"
+                onClick={() => void startVoice()}
+                disabled={voiceProgress !== null}
+                aria-label="Record a voice message"
+                title="Record a voice message"
+              >
+                <MicIcon />
+              </button>
+            ) : (
+              <button className="send" disabled={!canSend} aria-label={editing ? "Save edit" : "Send"}>
+                <SendIcon />
+              </button>
+            )}
+          </>
+        )}
       </form>
     </div>
   );
+}
+
+/** While recording: discard, a running time and a live level meter. */
+function RecordingBar({
+  recorder,
+  onDiscard,
+  onLimit,
+}: {
+  recorder: Recorder;
+  onDiscard: () => void;
+  onLimit: () => void;
+}) {
+  const [levels, setLevels] = useState<number[]>([]);
+  useEffect(() => {
+    let frame = 0;
+    let last = 0;
+    const loop = (now: number) => {
+      if (now - last > 80) {
+        last = now;
+        if (recorder.elapsed() >= MAX_VOICE_MS) {
+          onLimit();
+          return;
+        }
+        setLevels((all) => [...all.slice(-47), recorder.level()]);
+      }
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [recorder]);
+  return (
+    <div className="recording" role="status" aria-label="Recording a voice message">
+      <button type="button" className="icon-btn" onClick={onDiscard} aria-label="Discard recording" title="Discard">
+        <CloseIcon />
+      </button>
+      <span className="rec-dot" aria-hidden="true" />
+      <span className="rec-time">{voiceTime(recorder.elapsed())}</span>
+      <span className="rec-meter" aria-hidden="true">
+        {levels.map((l, i) => (
+          <span key={i} style={{ height: `${Math.max(10, l * 100)}%` }} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function attachmentLabel(m: Message): string {
+  const voice = m.attachments.length === 1 && m.attachments[0].voice;
+  return voice ? `Voice message ${voiceTime(voice.duration_ms)}` : "Attachment";
 }

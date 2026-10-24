@@ -1,9 +1,16 @@
-use proto::{ContactEntry, ContactList, Presence};
+use proto::{Boundaries, ContactEntry, ContactList, Presence};
 
 use super::Db;
 
 const PAIR: &str = "LEAST(requester_id, addressee_id) = LEAST($1, $2)
     AND GREATEST(requester_id, addressee_id) = GREATEST($1, $2)";
+
+/// Neither `me` nor `o` turned status off for the other one.
+const STATUS_ALLOWED: &str = "NOT EXISTS (
+    SELECT 1 FROM boundaries b
+    WHERE NOT b.allow_status
+      AND ((b.user_id = me.id AND b.contact_id = o.id)
+        OR (b.user_id = o.id AND b.contact_id = me.id)))";
 
 #[derive(sqlx::FromRow)]
 struct ContactListRow {
@@ -15,6 +22,9 @@ struct ContactListRow {
     username: String,
     shares_presence: bool,
     last_seen: Option<i64>,
+    note: Option<String>,
+    allow_groups: bool,
+    allow_status: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -51,17 +61,41 @@ impl Db {
         status: &str,
         blocked_by: Option<i64>,
     ) -> sqlx::Result<()> {
+        self.upsert_contact(requester, addressee, status, blocked_by, None)
+            .await
+    }
+
+    /// A new pending request from `requester`, with an optional note.
+    pub async fn put_request(
+        &self,
+        requester: i64,
+        addressee: i64,
+        note: Option<&str>,
+    ) -> sqlx::Result<()> {
+        self.upsert_contact(requester, addressee, "pending", None, note)
+            .await
+    }
+
+    async fn upsert_contact(
+        &self,
+        requester: i64,
+        addressee: i64,
+        status: &str,
+        blocked_by: Option<i64>,
+        note: Option<&str>,
+    ) -> sqlx::Result<()> {
         sqlx::query(
-            "INSERT INTO contacts (requester_id, addressee_id, status, blocked_by)
-             VALUES ($1, $2, $3, $4)
+            "INSERT INTO contacts (requester_id, addressee_id, status, blocked_by, note)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id))
              DO UPDATE SET requester_id = $1, addressee_id = $2, status = $3,
-                           blocked_by = $4, updated_at = now()",
+                           blocked_by = $4, note = $5, updated_at = now()",
         )
         .bind(requester)
         .bind(addressee)
         .bind(status)
         .bind(blocked_by)
+        .bind(note)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -70,7 +104,8 @@ impl Db {
     /// Changes the status, keeping who asked whom.
     pub async fn set_contact_status(&self, a: i64, b: i64, status: &str) -> sqlx::Result<()> {
         sqlx::query(&format!(
-            "UPDATE contacts SET status = $3, blocked_by = NULL, updated_at = now() WHERE {PAIR}"
+            "UPDATE contacts SET status = $3, blocked_by = NULL, note = NULL, updated_at = now()
+             WHERE {PAIR}"
         ))
         .bind(a)
         .bind(b)
@@ -81,17 +116,18 @@ impl Db {
     }
 
     /// Accepted contacts who should hear when `user_id` comes or goes: only
-    /// when both share presence.
+    /// when both share presence and neither turned it off for the other.
     pub async fn presence_audience(&self, user_id: i64) -> sqlx::Result<Vec<i64>> {
-        sqlx::query_scalar(
+        sqlx::query_scalar(&format!(
             "SELECT o.id
              FROM contacts c
              JOIN users me ON me.id = $1
              JOIN users o ON o.id = CASE WHEN c.requester_id = $1
                                          THEN c.addressee_id ELSE c.requester_id END
              WHERE (c.requester_id = $1 OR c.addressee_id = $1)
-               AND c.status = 'accepted' AND me.show_presence AND o.show_presence",
-        )
+               AND c.status = 'accepted' AND me.show_presence AND o.show_presence
+               AND {STATUS_ALLOWED}"
+        ))
         .bind(user_id)
         .fetch_all(&self.pool)
         .await
@@ -121,26 +157,29 @@ impl Db {
     /// private choice (that they declined or blocked this user) are hidden or
     /// shown as still pending.
     ///
-    /// Accepted contacts carry presence when both sides share it; `is_online`
-    /// answers from the live connections.
+    /// Accepted contacts carry presence when both sides share it (and neither
+    /// turned it off for the other); `is_online` answers from the live connections.
     pub async fn contact_list(
         &self,
         user_id: i64,
         is_online: impl Fn(i64) -> bool,
     ) -> sqlx::Result<ContactList> {
-        let rows: Vec<ContactListRow> = sqlx::query_as(
-            "SELECT c.requester_id, c.status, c.blocked_by,
+        let rows: Vec<ContactListRow> = sqlx::query_as(&format!(
+            "SELECT c.requester_id, c.status, c.blocked_by, c.note,
                     (extract(epoch FROM c.updated_at) * 1000)::BIGINT AS since,
-                    u.id AS other_id, u.username,
-                    (u.show_presence AND me.show_presence) AS shares_presence,
-                    (extract(epoch FROM u.last_seen_at) * 1000)::BIGINT AS last_seen
+                    o.id AS other_id, o.username,
+                    (o.show_presence AND me.show_presence AND {STATUS_ALLOWED}) AS shares_presence,
+                    (extract(epoch FROM o.last_seen_at) * 1000)::BIGINT AS last_seen,
+                    COALESCE(b.allow_groups, TRUE) AS allow_groups,
+                    COALESCE(b.allow_status, TRUE) AS allow_status
              FROM contacts c
              JOIN users me ON me.id = $1
-             JOIN users u ON u.id = CASE WHEN c.requester_id = $1
+             JOIN users o ON o.id = CASE WHEN c.requester_id = $1
                                          THEN c.addressee_id ELSE c.requester_id END
+             LEFT JOIN boundaries b ON b.user_id = me.id AND b.contact_id = o.id
              WHERE c.requester_id = $1 OR c.addressee_id = $1
-             ORDER BY lower(u.username)",
-        )
+             ORDER BY lower(o.username)"
+        ))
         .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
@@ -151,6 +190,8 @@ impl Db {
                 username: row.username,
                 since: row.since,
                 presence: None,
+                note: None,
+                boundaries: None,
             };
             let asked = row.requester_id == user_id;
             let (status, blocked_by) = (row.status.as_str(), row.blocked_by);
@@ -163,10 +204,21 @@ impl Db {
                             last_seen: if online { None } else { row.last_seen },
                         });
                     }
+                    entry.boundaries = Some(Boundaries {
+                        groups: row.allow_groups,
+                        status: row.allow_status,
+                    });
                     list.contacts.push(entry)
                 }
-                "pending" | "declined" if asked => list.outgoing.push(entry),
-                "pending" => list.incoming.push(entry),
+                // Your own note on a request you sent, and theirs on one you received.
+                "pending" | "declined" if asked => {
+                    entry.note = row.note;
+                    list.outgoing.push(entry)
+                }
+                "pending" => {
+                    entry.note = row.note;
+                    list.incoming.push(entry)
+                }
                 "blocked" if blocked_by == Some(user_id) => list.blocked.push(entry),
                 _ => {}
             }

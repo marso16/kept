@@ -1,25 +1,31 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { addContact, contactAction, errorText, openDirect } from "../actions";
 import { useStore } from "../store";
-import type { ContactEntry } from "../types";
+import { type ContactEntry, MAX_NOTE_CHARS } from "../types";
 import { Avatar } from "./Avatar";
+import { BoundariesDialog } from "./BoundariesDialog";
 import { ConfirmButton } from "./ConfirmButton";
 import { ReportDialog } from "./ReportDialog";
 
 export function ContactsPanel() {
   const contacts = useStore((s) => s.contacts);
   const [handle, setHandle] = useState("");
+  const [note, setNote] = useState("");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState<string | null>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const isLink = /\/add\//.test(handle);
+  const settingsEntry = contacts.contacts.find((c) => c.username === settingsFor);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!handle.trim()) return;
     setBusy(true);
     try {
-      setResult({ ok: true, text: await addContact(handle) });
+      setResult({ ok: true, text: await addContact(handle, isLink ? "" : note) });
       setHandle("");
+      setNote("");
     } catch (err) {
       setResult({ ok: false, text: errorText(err) });
     } finally {
@@ -55,6 +61,16 @@ export function ContactsPanel() {
             Send
           </button>
         </div>
+        {handle.trim() && !isLink && (
+          <input
+            className="input"
+            placeholder="Add a note so they know who you are (optional)"
+            aria-label="Note"
+            maxLength={MAX_NOTE_CHARS}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        )}
         {result && <p className={result.ok ? "hint" : "error"}>{result.text}</p>}
       </form>
 
@@ -83,12 +99,17 @@ export function ContactsPanel() {
 
         <Section title="Contacts" entries={contacts.contacts} onOpen={openDirect}>
           {(c) => (
-            <ConfirmButton
-              className="btn btn-quiet btn-small"
-              label="Remove"
-              confirmLabel="Remove?"
-              onConfirm={() => contactAction("remove", c.username)}
-            />
+            <>
+              <button className="btn btn-quiet btn-small" onClick={() => setSettingsFor(c.username)}>
+                Settings
+              </button>
+              <ConfirmButton
+                className="btn btn-quiet btn-small"
+                label="Remove"
+                confirmLabel="Remove?"
+                onConfirm={() => contactAction("remove", c.username)}
+              />
+            </>
           )}
         </Section>
 
@@ -109,6 +130,7 @@ export function ContactsPanel() {
         </Section>
       </div>
       {reporting && <ReportDialog target={{ username: reporting }} onClose={() => setReporting(null)} />}
+      {settingsEntry && <BoundariesDialog entry={settingsEntry} onClose={() => setSettingsFor(null)} />}
     </>
   );
 }
@@ -138,6 +160,8 @@ function Section({
                 <Avatar name={c.username} size={32} />
                 {c.username}
                 {c.presence?.online && <span className="online-dot" title="Online" />}
+                {c.boundaries && !c.boundaries.groups && <span className="tag">No groups</span>}
+                {c.boundaries && !c.boundaries.status && <span className="tag">Status hidden</span>}
               </button>
             ) : (
               <span className="contact-name">
@@ -146,6 +170,7 @@ function Section({
               </span>
             )}
             <span className="contact-actions">{children(c)}</span>
+            {c.note && <p className="contact-note">{c.note}</p>}
           </li>
         ))}
       </ul>

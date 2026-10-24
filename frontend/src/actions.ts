@@ -4,6 +4,7 @@ import { ApiError, api, fetchBlob, setToken, setUnauthorizedHandler } from "./ap
 import { clearFiles } from "./files";
 import { disablePush, registerServiceWorker } from "./push";
 import { openSocket } from "./socket";
+import { clearVoice } from "./voice";
 import {
   type Chat,
   chatOf,
@@ -14,7 +15,7 @@ import {
   saveSession,
   setState,
 } from "./store";
-import type { Conversation, Message, ServerEvent } from "./types";
+import type { Boundaries, Conversation, Message, ServerEvent } from "./types";
 
 const PAGE = 50;
 let socket: ReturnType<typeof openSocket> | null = null;
@@ -83,6 +84,7 @@ export function signOut(callServer = true) {
   readSent = {};
   typingSent = {};
   clearFiles();
+  clearVoice();
   socket?.close();
   socket = null;
   setToken(null);
@@ -156,7 +158,7 @@ function onEvent(event: ServerEvent) {
       toast(event.message);
       break;
     case "contact_request":
-      toast(`${event.from} wants to connect with you`);
+      toast(event.note ? `${event.from} wants to connect: ${event.note}` : `${event.from} wants to connect with you`);
       void refreshContacts();
       break;
     case "contact_accepted":
@@ -481,9 +483,10 @@ export async function refreshContacts() {
 }
 
 /** Sends a request by handle or invite link. Returns a sentence describing the result; throws on error. */
-export async function addContact(input: string): Promise<string> {
+/** A handle gets a request (with the optional note); an invite link connects right away. */
+export async function addContact(input: string, note = ""): Promise<string> {
   const link = input.trim().match(/\/add\/([^/?#\s]+)/);
-  const result = link ? await api.acceptInvite(link[1]) : await api.requestContact(input);
+  const result = link ? await api.acceptInvite(link[1]) : await api.requestContact(input, note);
   await refreshContacts();
   return result.outcome === "accepted"
     ? `You and ${result.username} are now contacts.`
@@ -495,6 +498,15 @@ export type ContactAction = "accept" | "decline" | "remove" | "block" | "unblock
 export async function contactAction(action: ContactAction, user: string) {
   try {
     await api[action](user);
+    await refreshContacts();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function setBoundaries(user: string, boundaries: Boundaries) {
+  try {
+    await api.setBoundaries(user, boundaries);
     await refreshContacts();
   } catch (e) {
     toast(errorText(e));

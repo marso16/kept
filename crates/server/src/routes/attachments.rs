@@ -7,7 +7,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use proto::{Attachment, FileLink};
+use proto::{Attachment, FileLink, Voice};
 use serde::Deserialize;
 
 use crate::AppState;
@@ -18,10 +18,14 @@ use crate::error::AppError;
 #[derive(Deserialize)]
 pub struct UploadParams {
     name: Option<String>,
+    /// Voice messages: length in milliseconds...
+    voice_ms: Option<i32>,
+    /// ...and the waveform as comma-separated bar heights (0 to 255).
+    waveform: Option<String>,
 }
 
 /// The file is the raw request body; its name comes in `?name=` and its type
-/// in the Content-Type header.
+/// in the Content-Type header. Voice messages add `?voice_ms=&waveform=`.
 pub async fn upload(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -32,9 +36,24 @@ pub async fn upload(
 ) -> Result<(StatusCode, Json<Attachment>), AppError> {
     let mime = headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok());
     let name = params.name.unwrap_or_default();
+    let voice = match params.voice_ms {
+        Some(duration_ms) => Some(Voice {
+            duration_ms,
+            waveform: parse_waveform(params.waveform.as_deref().unwrap_or(""))?,
+        }),
+        None => None,
+    };
     let attachment =
-        attachments::upload(&state, &auth.user, id, &name, mime, body.to_vec()).await?;
+        attachments::upload(&state, &auth.user, id, &name, mime, voice, body.to_vec()).await?;
     Ok((StatusCode::CREATED, Json(attachment)))
+}
+
+fn parse_waveform(text: &str) -> Result<Vec<u8>, AppError> {
+    text.split(',')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim().parse::<u8>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| AppError::BadRequest("the waveform is not valid".into()))
 }
 
 #[derive(Deserialize)]

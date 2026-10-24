@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use proto::{Attachment, Message};
+use proto::{Attachment, Message, Voice};
 
 use super::Db;
 
@@ -14,6 +14,8 @@ struct AttachmentRow {
     width: Option<i32>,
     height: Option<i32>,
     has_thumb: bool,
+    duration_ms: Option<i32>,
+    waveform: Option<Vec<u8>>,
 }
 
 impl From<AttachmentRow> for Attachment {
@@ -26,12 +28,16 @@ impl From<AttachmentRow> for Attachment {
             width: row.width,
             height: row.height,
             has_thumb: row.has_thumb,
+            voice: row.duration_ms.map(|duration_ms| Voice {
+                duration_ms,
+                waveform: row.waveform.unwrap_or_default(),
+            }),
         }
     }
 }
 
 const ATTACHMENT_COLUMNS: &str =
-    "id, message_id, file_name, mime, size_bytes, width, height, has_thumb";
+    "id, message_id, file_name, mime, size_bytes, width, height, has_thumb, duration_ms, waveform";
 
 /// Everything needed to check access to a stored file and serve it.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -63,14 +69,16 @@ pub struct NewAttachment<'a> {
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub has_thumb: bool,
+    pub voice: Option<&'a Voice>,
 }
 
 impl Db {
     pub async fn insert_attachment(&self, a: &NewAttachment<'_>) -> sqlx::Result<Attachment> {
         let row: AttachmentRow = sqlx::query_as(&format!(
             "INSERT INTO attachments
-                 (conversation_id, uploader_id, object_key, file_name, mime, size_bytes, width, height, has_thumb)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 (conversation_id, uploader_id, object_key, file_name, mime, size_bytes,
+                  width, height, has_thumb, duration_ms, waveform)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              RETURNING {ATTACHMENT_COLUMNS}"
         ))
         .bind(a.conversation_id)
@@ -82,6 +90,8 @@ impl Db {
         .bind(a.width)
         .bind(a.height)
         .bind(a.has_thumb)
+        .bind(a.voice.map(|v| v.duration_ms))
+        .bind(a.voice.map(|v| v.waveform.as_slice()))
         .fetch_one(&self.pool)
         .await?;
         Ok(row.into())

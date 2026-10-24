@@ -1,27 +1,75 @@
+Stopping the running Kept server (pid 2603236)
+make: *** [Makefile:36: run] Terminated
+cd frontend && npm run build
+npm notice run messaging-web@0.1.0 build
+npm notice run tsc --noEmit && vite build
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 53 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                     0.94 kB │ gzip:  0.42 kB
+dist/assets/ibm-plex-mono-vietnamese-500-normal-C8zxqsMH.woff       5.61 kB
+dist/assets/ibm-plex-mono-vietnamese-400-normal-DDuiU_S-.woff       5.62 kB
+dist/assets/ibm-plex-mono-cyrillic-ext-500-normal-BIfNGwUT.woff     5.77 kB
+dist/assets/ibm-plex-mono-cyrillic-ext-400-normal-DMdlQ8Kv.woff     5.82 kB
+dist/assets/ibm-plex-mono-vietnamese-400-normal-BulugwFq.woff2      5.86 kB
+dist/assets/ibm-plex-mono-vietnamese-500-normal-DZ4AoWbu.woff2      6.04 kB
+dist/assets/ibm-plex-sans-vietnamese-400-normal-fK1oJ5dG.woff       6.39 kB
+dist/assets/ibm-plex-sans-vietnamese-600-normal-DgdngZtN.woff       6.58 kB
+dist/assets/ibm-plex-sans-vietnamese-500-normal-BEb3_waV.woff       6.58 kB
+dist/assets/ibm-plex-mono-cyrillic-ext-400-normal-xuaO2J-f.woff2    6.91 kB
+dist/assets/ibm-plex-mono-cyrillic-ext-500-normal-BqneJy0T.woff2    6.97 kB
+dist/assets/ibm-plex-mono-cyrillic-400-normal-CEL4l2ZJ.woff         7.20 kB
+dist/assets/ibm-plex-mono-cyrillic-500-normal-Ael50iVv.woff         7.20 kB
+dist/assets/ibm-plex-sans-vietnamese-400-normal-DG4YqDda.woff2      8.20 kB
+dist/assets/ibm-plex-mono-cyrillic-400-normal-BSMlKf0J.woff2        8.35 kB
+dist/assets/ibm-plex-sans-vietnamese-500-normal-e4dixQRQ.woff2      8.41 kB
+dist/assets/ibm-plex-mono-cyrillic-500-normal-Bq9vWWag.woff2        8.46 kB
+dist/assets/ibm-plex-sans-vietnamese-600-normal-DpPYBSTl.woff2      8.46 kB
+dist/assets/ibm-plex-sans-greek-400-normal-D9ESIMu3.woff            8.76 kB
+dist/assets/ibm-plex-sans-greek-500-normal-CuWXN6rf.woff            9.14 kB
+dist/assets/ibm-plex-sans-greek-600-normal-D-CqTdkO.woff            9.22 kB
+dist/assets/ibm-plex-sans-greek-400-normal-_efipK4i.woff2           9.94 kB
+dist/assets/ibm-plex-sans-cyrillic-ext-400-normal-Dsrv2Tcn.woff    10.28 kB
+dist/assets/ibm-plex-sans-greek-600-normal-DzTrcv_p.woff2          10.36 kB
+dist/assets/ibm-plex-sans-greek-500-normal-JMMifIXV.woff2          10.37 kB
+dist/assets/ibm-plex-sans-cyrillic-ext-500-normal-DB5PtV2g.woff    10.59 kB
+dist/assets/ibm-plex-sans-cyrillic-ext-600-normal-Bz0x94Yp.woff    10.61 kB
+dist/assets/ibm-plex-mono-latin-ext-400-normal-D3D2R8hC.woff       11.76 kB
+dist/assets/ibm-plex-mono-latin-ext-500-normal-CZ70TYgx.woff       11.76 kB
+dist/assets/ibm-plex-sans-cyrillic-ext-400-normal-g30qAdWV.woff2   12.14 kB
+dist/assets/ibm-plex-sans-cyrillic-ext-600-normal-DUMzJB7m.woff2   12.30 kB
+dist/assets/ibm-plex-sans-cyrillic-ext-500-normal-Cs5J6C77.woff2   12.30 kB
+dist/assets/ibm-plex-mono-latin-400-normal-CvHOgSBP.woff           13.14 kB
+dist/assets/ibm-plex-mono-latin-500-normal-CB9ihrfo.woff           13.15 kB
+dist/assets/ibm-plex-mono-latin-ext-400-normal-BmRBH3aV.woff2      13.34 kB
+dist/assets/ibm-plex-mono-latin-ext-500-normal-CAhNIIs5.woff2      13.43 kB
+dist/assets/ibm-plex-sans-cyrillic-400-normal-BTotfTJu.woff        13.51 kB
+dist/assets/ibm-plex-sans-cyrillic-500-normal-ByOcLdNv.woff        13.85 kB
+dist/assets/ibm-plex-sans-cyrillic-600-normal-BGq0mW3O.woff        13.88 kB
+dist/assets/ibm-plex-sans-latin-ext-400-normal-RBey6euL.woff       14.36 kB
+dist/assets/ibm-plex-mono-latin-400-normal-DMJ8VG8y.woff2          14.70 kB
+dist/assets/ibm-plex-sans-latin-ext-500-normal-D0aIdm-b.woff       14.73 kB
+dist/assets/ibm-plex-sans-latin-ext-600-normal-DIrixKbi.woff       14.77 kB
+dist/assets/ibm-plex-sans-cyrillic-400-normal-DZqxrq2p.woff2       14.80 kB
+dist/assets/ibm-plex-mono-latin-500-normal-DSY6xOcd.woff2          14.88 kB
+dist/assets/ibm-plex-sans-cyrillic-500-normal-CocWQlwt.woff2       15.00 kB
+dist/assets/ibm-plex-sans-cyrillic-600-normal-71GNu3SW.woff2       15.04 kB
+dist/assets/ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2      15.98 kB
+dist/assets/ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2      16.44 kB
+dist/assets/ibm-plex-sans-latin-ext-500-normal-DakdToA3.woff2      16.45 kB
+dist/assets/ibm-plex-sans-latin-400-normal-CYLoc0-x.woff           22.10 kB
+dist/assets/ibm-plex-sans-latin-400-normal-CDDApCn2.woff2          22.58 kB
+dist/assets/ibm-plex-sans-latin-600-normal-Cu4Hd6ag.woff           23.87 kB
+dist/assets/ibm-plex-sans-latin-500-normal-BgVn5rGT.woff           23.91 kB
+dist/assets/ibm-plex-sans-latin-500-normal-6ng42L7E.woff2          24.18 kB
+dist/assets/ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2          24.25 kB
+dist/assets/index-Bm_DgrF3.css                                     35.17 kB │ gzip:  7.40 kB
+dist/assets/index-q-dDwPMj.js                                     296.74 kB │ gzip: 90.52 kB
+
+✓ built in 354ms
 cargo run -p server
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s
-     Running `target/debug/server`
-[2m2026-10-23T22:15:48.269862Z[0m [32m INFO[0m [2msqlx::postgres::notice[0m[2m:[0m relation "_sqlx_migrations" already exists, skipping
-[2m2026-10-23T22:15:48.279331Z[0m [32m INFO[0m [2mserver[0m[2m:[0m attachments enabled
-[2m2026-10-23T22:15:48.308224Z[0m [32m INFO[0m [2mserver[0m[2m:[0m push notifications enabled
-[2m2026-10-23T22:15:48.308527Z[0m [32m INFO[0m [2mserver[0m[2m:[0m listening on 127.0.0.1:8090
-[2m2026-10-23T22:16:16.529797Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m0
-[2m2026-10-23T22:16:21.626817Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m0
-[2m2026-10-23T22:21:29.969951Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m1
-[2m2026-10-23T22:21:53.168950Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m4 [3mresolution[0m[2m=[0m"dismissed"
-[2m2026-10-23T22:21:54.198530Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m3 [3mresolution[0m[2m=[0m"dismissed"
-[2m2026-10-23T22:21:54.831716Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m2 [3mresolution[0m[2m=[0m"dismissed"
-[2m2026-10-23T22:21:55.678897Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m1 [3mresolution[0m[2m=[0m"dismissed"
-[2m2026-10-23T22:22:08.063618Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report filed [3mreporter[0m[2m=[0mmarcelino [3mreported[0m[2m=[0mjoekey [3mreason[0m[2m=[0m"spam"
-[2m2026-10-23T22:22:27.878797Z[0m [32m INFO[0m [2mserver::reports[0m[2m:[0m report resolved [3mmoderator[0m[2m=[0mmarcelino [3mreport[0m[2m=[0m5 [3mresolution[0m[2m=[0m"dismissed"
-[2m2026-10-23T22:24:17.544080Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m2
-[2m2026-10-23T22:24:19.066875Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m2
-[2m2026-10-23T22:24:19.510443Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m3
-[2m2026-10-23T22:24:25.178562Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m3
-[2m2026-10-23T22:24:27.779963Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m1
-[2m2026-10-23T22:24:28.805000Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m4
-[2m2026-10-23T22:25:20.849960Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m4
-[2m2026-10-24T07:16:46.522721Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m5
-[2m2026-10-24T07:17:10.394124Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m5
-[2m2026-10-24T07:17:59.453780Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m connected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m6
-[2m2026-10-24T07:18:01.218034Z[0m [32m INFO[0m [2mserver::routes::ws[0m[2m:[0m disconnected [3musername[0m[2m=[0mmarcelino [3mconn_id[0m[2m=[0m6
+   Compiling proto v0.1.0 (/home/ubuntu/projects/rust/messaging-app/crates/proto)
+   Compiling server v0.1.0 (/home/ubuntu/projects/rust/messaging-app/crates/server)
+make: *** [Makefile:36: run] Interrupt

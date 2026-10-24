@@ -16,6 +16,13 @@
   flex: 1;
   min-width: 0;
 }
+/* Name and status always stay on one line; "..." only as a last resort. */
+.chat-name,
+.chat-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .chat-name {
   font-weight: 600;
   font-size: 16px;
@@ -25,6 +32,19 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
+}
+.sub-short {
+  display: none;
+}
+.head-actions,
+.head-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.head-more {
+  display: none;
 }
 .chat-sub.is-online {
   color: var(--ok);
@@ -316,7 +336,43 @@
     display: grid;
   }
   .chat-head {
+    position: relative;
     padding: 10px 14px;
+  }
+  .chat-sub {
+    letter-spacing: 0.04em;
+  }
+  .sub-long {
+    display: none;
+  }
+  .sub-short {
+    display: inline;
+  }
+  /* Info, Report and Block move into a small menu under the "more" button. */
+  .head-more {
+    display: grid;
+  }
+  .head-menu {
+    display: none;
+  }
+  .head-actions.is-open .head-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 14px;
+    z-index: 20;
+    display: grid;
+    gap: 2px;
+    min-width: 150px;
+    padding: 6px;
+    background: var(--card);
+    border: var(--line) solid var(--ink);
+    border-radius: var(--radius);
+    box-shadow: var(--hard-shadow);
+  }
+  .head-menu .btn {
+    justify-content: flex-start;
+    text-align: left;
+    width: 100%;
   }
   .messages {
     padding: 12px 14px 8px;
@@ -643,4 +699,141 @@
   background: var(--signal);
   transform-origin: left;
   transition: transform 0.15s linear;
+}
+
+/* ---------- voice messages ---------- */
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 300px;
+  max-width: 100%;
+  padding: 4px 0;
+  white-space: normal;
+}
+.voice-play {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--signal);
+  color: var(--signal-ink);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+}
+.voice-play svg {
+  width: 16px;
+  height: 16px;
+}
+.voice-play:disabled {
+  opacity: 0.6;
+}
+.voice-wave {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  touch-action: none;
+  outline-offset: 3px;
+}
+.voice-wave span {
+  flex: 1;
+  min-width: 1px;
+  background: currentColor;
+  opacity: 0.35;
+}
+.voice-wave span.is-played {
+  background: var(--signal);
+  opacity: 1;
+}
+.voice-time {
+  flex: none;
+  min-width: 34px;
+  font: 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.voice-speed {
+  flex: none;
+  padding: 3px 5px;
+  font: 500 11px/1 var(--mono);
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  opacity: 0.75;
+}
+.voice-speed:hover {
+  opacity: 1;
+}
+
+/* Recording in the composer. */
+.send.mic {
+  background: var(--card);
+  color: var(--ink);
+}
+.recording {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 4px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+}
+.rec-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background: var(--signal);
+  animation: rec-blink 1s steps(2, start) infinite;
+}
+@keyframes rec-blink {
+  to {
+    visibility: hidden;
+  }
+}
+.rec-time {
+  flex: none;
+  font: 500 14px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.rec-meter {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  overflow: hidden;
+}
+.rec-meter span {
+  flex: none;
+  width: 3px;
+  background: var(--ink-2);
+}
+.voice-sending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px 0;
+  font: 12px/1 var(--mono);
+  color: var(--ink-2);
+}
+.voice-sending svg {
+  width: 14px;
+  height: 14px;
+  color: var(--signal);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec-dot {
+    animation: none;
+  }
 }

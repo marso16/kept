@@ -135,6 +135,12 @@ async fn notify_members(state: &AppState, sender: &User, members: &[i64], messag
 }
 
 fn describe_files(message: &Message) -> String {
+    if let [file] = message.attachments.as_slice()
+        && let Some(voice) = &file.voice
+    {
+        let seconds = (voice.duration_ms + 500) / 1000;
+        return format!("Voice message {}:{:02}", seconds / 60, seconds % 60);
+    }
     let count = message.attachments.len();
     let images = message.attachments.iter().filter(|a| a.has_thumb).count();
     match (count, images == count) {

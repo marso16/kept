@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorText, openChat, openMessage } from "../actions";
 import { api } from "../api";
 import { listTime } from "../format";
+import { voiceTime } from "../voice";
 import { convoTitle, setState, useStore } from "../store";
 import type { Conversation, Message } from "../types";
 import { Avatar } from "./Avatar";
@@ -166,6 +167,8 @@ function preview(c: Conversation, me: string | undefined): string {
 }
 
 function describeFiles(m: Message): string {
+  const voice = m.attachments.length === 1 && m.attachments[0].voice;
+  if (voice) return `Voice message ${voiceTime(voice.duration_ms)}`;
   const images = m.attachments.filter((a) => a.has_thumb).length;
   if (images === m.attachments.length) return images === 1 ? "Photo" : `${images} photos`;
   if (m.attachments.length === 1) return `File: ${m.attachments[0].name}`;

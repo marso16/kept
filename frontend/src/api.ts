@@ -2,13 +2,16 @@ import type {
   Attachment,
   AuthResponse,
   CalmSettings,
+  Boundaries,
   ContactList,
   Conversation,
+  InviteLink,
   InvitePreview,
   Message,
   Profile,
   ReportView,
   RequestResult,
+  Voice,
 } from "./types";
 
 export class ApiError extends Error {
@@ -71,10 +74,17 @@ export async function fetchBlob(path: string): Promise<Blob> {
 }
 
 /** Uploads one file to a conversation, reporting progress from 0 to 1. */
-export function uploadFile(conversationId: number, file: File, onProgress: (fraction: number) => void) {
+export function uploadFile(
+  conversationId: number,
+  file: File,
+  onProgress: (fraction: number) => void,
+  voice?: Voice,
+) {
   const xhr = new XMLHttpRequest();
+  let query = `name=${enc(file.name)}`;
+  if (voice) query += `&voice_ms=${voice.duration_ms}&waveform=${voice.waveform.join(",")}`;
   const promise = new Promise<Attachment>((resolve, reject) => {
-    xhr.open("POST", `/api/conversations/${conversationId}/attachments?name=${enc(file.name)}`);
+    xhr.open("POST", `/api/conversations/${conversationId}/attachments?${query}`);
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
@@ -128,10 +138,16 @@ export const api = {
   deleteAccount: (password: string) => request<void>("DELETE", "/api/me", { password }),
   newHandle: () => request<Profile>("POST", "/api/me/handle"),
   newInvite: () => request<Profile>("POST", "/api/me/invite"),
+  invites: () => request<InviteLink[]>("GET", "/api/me/invites"),
+  createInvite: (max_uses: number | null, expires_in_hours: number | null) =>
+    request<InviteLink>("POST", "/api/me/invites", { max_uses, expires_in_hours }),
+  revokeInvite: (code: string) => request<void>("DELETE", `/api/me/invites/${enc(code)}`),
 
   contacts: () => request<ContactList>("GET", "/api/contacts"),
-  requestContact: (handle: string) =>
-    request<RequestResult>("POST", "/api/contacts/requests", { handle }),
+  requestContact: (handle: string, note: string) =>
+    request<RequestResult>("POST", "/api/contacts/requests", { handle, note: note.trim() || null }),
+  setBoundaries: (user: string, boundaries: Boundaries) =>
+    request<void>("PUT", `/api/contacts/${enc(user)}/boundaries`, boundaries),
   accept: (user: string) => request<void>("POST", `/api/contacts/${enc(user)}/accept`),
   decline: (user: string) => request<void>("POST", `/api/contacts/${enc(user)}/decline`),
   remove: (user: string) => request<void>("DELETE", `/api/contacts/${enc(user)}`),

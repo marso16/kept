@@ -6,3 +6,4 @@ deploy
 *.md
 Makefile
 Cargo.lock
+app.log

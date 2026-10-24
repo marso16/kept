@@ -6,7 +6,11 @@ use crate::commands::Chats;
 pub const HELP: &str = "\
 commands:
   /me                 show your handle and invite link
-  /add <handle|link>  send a contact request (handle looks like name.1234) or use an invite link
+  /add <handle|link> [note]
+                      send a contact request (handle looks like name.1234), with an
+                      optional short note, or use an invite link
+  /invite [once] [1h|24h|7d|30d]
+                      make an extra invite link for one person and/or for a while
   /contacts           list contacts, requests and blocked people
   /accept <user>      accept a contact request
   /decline <user>     decline a contact request (they are not told)
@@ -69,7 +73,17 @@ pub fn print_message(m: &Message, me: &str, chats: &Chats) {
         );
     }
     for file in &m.attachments {
-        println!("        [file: {}, {}]", file.name, human_size(file.size));
+        match &file.voice {
+            Some(voice) => {
+                let seconds = (voice.duration_ms + 500) / 1000;
+                println!(
+                    "        [voice message {}:{:02}; play it in the web app]",
+                    seconds / 60,
+                    seconds % 60
+                );
+            }
+            None => println!("        [file: {}, {}]", file.name, human_size(file.size)),
+        }
     }
     if !m.reactions.is_empty() {
         let line: Vec<String> = m

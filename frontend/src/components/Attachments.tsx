@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { errorText, toast } from "../actions";
 import { cancelDownload, downloadFile, humanSize, isImage, useDownload, useFileUrl } from "../files";
-import type { Attachment } from "../types";
-import { CloseIcon, DownloadIcon } from "./Icons";
+import type { Attachment, Voice } from "../types";
+import { SPEEDS, playExclusive, saveSpeed, savedSpeed, voiceTime, voiceUrl } from "../voice";
+import { CloseIcon, DownloadIcon, PauseIcon, PlayIcon } from "./Icons";
 
-/** Images as a thumbnail grid, other files as rows with a download button. */
+/** Images as a thumbnail grid, voice messages as players, other files as rows with a download button. */
 export function AttachmentList({ files, onOpen }: { files: Attachment[]; onOpen: (file: Attachment) => void }) {
   const images = files.filter(isImage);
   const others = files.filter((f) => !isImage(f));
@@ -16,9 +18,7 @@ export function AttachmentList({ files, onOpen }: { files: Attachment[]; onOpen:
           ))}
         </div>
       )}
-      {others.map((f) => (
-        <FileRow key={f.id} file={f} />
-      ))}
+      {others.map((f) => (f.voice ? <VoicePlayer key={f.id} file={f} voice={f.voice} /> : <FileRow key={f.id} file={f} />))}
     </div>
   );
 }
@@ -52,6 +52,130 @@ function FileRow({ file }: { file: Attachment }) {
         </span>
       )}
     </button>
+  );
+}
+
+/** Play and pause, a waveform to tap or drag to a moment, the time, and the speed. */
+function VoicePlayer({ file, voice }: { file: Attachment; voice: Voice }) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
+  const [position, setPosition] = useState(0);
+  const [speed, setSpeed] = useState(savedSpeed);
+  const duration = voice.duration_ms;
+  const bars = voice.waveform.length ? voice.waveform : Array<number>(40).fill(60);
+
+  // Smooth progress while playing; stop and free the element when the message goes away.
+  useEffect(() => {
+    if (state !== "playing") return;
+    let frame = 0;
+    const loop = () => {
+      if (audio.current) setPosition(Math.min(duration, audio.current.currentTime * 1000));
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [state, duration]);
+  useEffect(() => () => audio.current?.pause(), []);
+
+  async function element(): Promise<HTMLAudioElement> {
+    if (audio.current) return audio.current;
+    setState("loading");
+    const el = new Audio(await voiceUrl(file.id));
+    el.preload = "auto";
+    el.playbackRate = speed;
+    el.onplay = () => setState("playing");
+    el.onpause = () => setState("paused");
+    el.onended = () => {
+      setState("paused");
+      setPosition(0);
+      el.currentTime = 0;
+    };
+    audio.current = el;
+    return el;
+  }
+
+  async function toggle() {
+    try {
+      const el = await element();
+      if (el.paused) await playExclusive(el);
+      else el.pause();
+    } catch (e) {
+      setState("idle");
+      toast(`Could not play the voice message: ${errorText(e)}`);
+    }
+  }
+
+  async function seekTo(fraction: number) {
+    const ms = Math.max(0, Math.min(1, fraction)) * duration;
+    setPosition(ms);
+    try {
+      const el = await element();
+      el.currentTime = ms / 1000;
+      if (el.paused) await playExclusive(el);
+    } catch (e) {
+      setState("idle");
+      toast(`Could not play the voice message: ${errorText(e)}`);
+    }
+  }
+
+  function onPointer(e: PointerEvent<HTMLDivElement>) {
+    if (e.type === "pointermove" && e.buttons !== 1) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    void seekTo((e.clientX - box.left) / box.width);
+  }
+
+  function onKey(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const step = e.key === "ArrowRight" ? 5000 : e.key === "ArrowLeft" ? -5000 : 0;
+    if (!step) return;
+    e.preventDefault();
+    void seekTo((position + step) / duration);
+  }
+
+  function nextSpeed() {
+    const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    setSpeed(next);
+    saveSpeed(next);
+    if (audio.current) audio.current.playbackRate = next;
+  }
+
+  const played = position / duration;
+  const active = state === "playing" || state === "paused";
+  return (
+    <div className="voice" onClick={(e) => e.stopPropagation()}>
+      <button
+        className="voice-play"
+        onClick={() => void toggle()}
+        disabled={state === "loading"}
+        aria-label={state === "playing" ? "Pause voice message" : "Play voice message"}
+      >
+        {state === "playing" ? <PauseIcon /> : <PlayIcon />}
+      </button>
+      <div
+        className="voice-wave"
+        role="slider"
+        tabIndex={0}
+        aria-label="Position"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration / 1000)}
+        aria-valuenow={Math.round(position / 1000)}
+        aria-valuetext={voiceTime(position)}
+        onPointerDown={onPointer}
+        onPointerMove={onPointer}
+        onKeyDown={onKey}
+      >
+        {bars.map((b, i) => (
+          <span
+            key={i}
+            className={(i + 0.5) / bars.length <= played ? "is-played" : undefined}
+            style={{ height: `${Math.max(12, (b / 255) * 100)}%` }}
+          />
+        ))}
+      </div>
+      <span className="voice-time">{state === "loading" ? "..." : voiceTime(active ? position : duration)}</span>
+      <button className="voice-speed" onClick={nextSpeed} aria-label={`Playback speed ${speed}x`}>
+        {speed}x
+      </button>
+    </div>
   );
 }
 

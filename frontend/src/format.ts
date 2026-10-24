@@ -51,3 +51,21 @@ export function lastSeen(ms: number): string {
   if (d === 1) return `yesterday at ${at}`;
   return `${shortDate.format(ms)} at ${at}`;
 }
+
+/** Shorter, for narrow headers: "today 14:05", "yesterday 09:12", "3 Oct 18:40". */
+export function lastSeenShort(ms: number): string {
+  const d = daysAgo(ms);
+  const at = time.format(ms);
+  if (d === 0) return `today ${at}`;
+  if (d === 1) return `yesterday ${at}`;
+  return `${shortDate.format(ms)} ${at}`;
+}
+
+/** "40 min left", "23 h left", "6 days left". */
+export function timeLeft(ms: number): string {
+  const minutes = Math.max(1, Math.round((ms - Date.now()) / 60_000));
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h left`;
+  return `${Math.round(hours / 24)} days left`;
+}

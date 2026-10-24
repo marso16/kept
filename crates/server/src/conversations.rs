@@ -48,6 +48,17 @@ async fn contact(state: &AppState, me: &User, username: &str) -> Result<User, Ap
     Ok(user)
 }
 
+/// A contact who also allows you to add them to groups.
+async fn addable(state: &AppState, me: &User, username: &str) -> Result<User, AppError> {
+    let user = contact(state, me, username).await?;
+    if !state.db.boundaries(user.id, me.id).await?.groups {
+        return Err(AppError::Forbidden(format!(
+            "{username} prefers not to be added to groups"
+        )));
+    }
+    Ok(user)
+}
+
 pub async fn open_direct(
     state: &AppState,
     me: &User,
@@ -68,7 +79,8 @@ fn clean_title(title: &str) -> Result<String, AppError> {
     Ok(title.to_owned())
 }
 
-/// Groups can only include your own contacts, so nobody is added by a stranger.
+/// Groups can only include your own contacts, so nobody is added by a
+/// stranger, and only those who allow you to add them.
 pub async fn create_group(
     state: &AppState,
     me: &User,
@@ -86,7 +98,7 @@ pub async fn create_group(
     }
     let mut ids = Vec::with_capacity(usernames.len());
     for name in usernames {
-        ids.push(contact(state, me, name).await?.id);
+        ids.push(addable(state, me, name).await?.id);
     }
     let id = state.db.create_group(me.id, &title, &ids).await?;
     announce(state, id).await?;
@@ -125,7 +137,7 @@ pub async fn add_member(
     username: &str,
 ) -> Result<Conversation, AppError> {
     owned_group(state, me, id).await?;
-    let user = contact(state, me, username).await?;
+    let user = addable(state, me, username).await?;
     if state.db.member_ids(id).await?.len() >= MAX_GROUP_MEMBERS {
         return Err(AppError::BadRequest("this group is full".into()));
     }
