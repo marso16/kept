@@ -1,5 +1,6 @@
 import { type ComponentType, useEffect } from "react";
 import { type Panel, setState, useStore } from "../store";
+import { CallBar } from "./CallBar";
 import { ChatsPanel } from "./ChatsPanel";
 import { ChatView } from "./ChatView";
 import { ContactsPanel } from "./ContactsPanel";
@@ -68,6 +69,7 @@ export function Shell() {
       </aside>
 
       <main className="main">{current ? <ChatView key={current} id={current} /> : <Empty />}</main>
+      <CallBar />
     </div>
   );
 }

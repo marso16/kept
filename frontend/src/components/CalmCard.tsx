@@ -136,10 +136,7 @@ export function CalmCard() {
           {calm.break_through.map((name) => (
             <li key={name} className="contact">
               <span className="contact-name">{name}</span>
-              <button
-                className="btn btn-quiet btn-small"
-                onClick={() => run(() => api.removeBreakThrough(name))}
-              >
+              <button className="btn btn-quiet btn-small" onClick={() => run(() => api.removeBreakThrough(name))}>
                 Remove
               </button>
             </li>

@@ -1,0 +1,119 @@
+import { Wordmark } from "./Logo";
+
+/**
+ * How Kept handles data, in plain words. Every line here must stay true to
+ * what the code does; change it whenever the behaviour changes.
+ */
+export function PrivacyPage() {
+  return (
+    <main className="privacy">
+      <header className="privacy-head">
+        <a href="/" aria-label="Back to Kept">
+          <Wordmark size={22} />
+        </a>
+        <a className="btn btn-small" href="/">
+          Back to Kept
+        </a>
+      </header>
+
+      <article className="privacy-body">
+        <p className="eyebrow">Privacy, in plain words</p>
+        <h1>No ads. No tracking. Nothing sold.</h1>
+        <p className="privacy-lead">
+          Kept is a messenger for the people you choose. It makes no money from what you say, so it has no reason to
+          watch you.
+        </p>
+
+        <section className="privacy-points">
+          <div>
+            <h2>What Kept never does</h2>
+            <ul>
+              <li>No ads, and no ad networks.</li>
+              <li>No analytics, trackers, or third-party scripts. Even the fonts are served from this site.</li>
+              <li>No phone number and no email address. A username and a password are enough.</li>
+              <li>No public directory. Nobody can browse or search for who uses Kept.</li>
+              <li>Your data is not sold, shared or used to train anything.</li>
+            </ul>
+          </div>
+
+          <div>
+            <h2>What is stored, and why</h2>
+            <ul>
+              <li>Your username and a scrambled form of your password (Argon2), never the password itself.</li>
+              <li>Your contacts, requests, blocks and the per-contact settings you choose.</li>
+              <li>
+                Your messages, reactions and files, so they reach you on every device. Files sit in a private storage
+                bucket that only Kept can open, and every download link expires within minutes.
+              </li>
+              <li>When you were last online, only if you choose to share it.</li>
+              <li>For signing in: a scrambled copy of each device's session key. Sessions end after 30 days.</li>
+              <li>
+                For notifications: an address from your browser's push service (Google, Mozilla, Apple or Microsoft).
+                The content of a notification is encrypted for your device.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h2>Who can read your messages</h2>
+            <ul>
+              <li>The people in the chat. Nobody else in the app.</li>
+              <li>Moderators see a message only when someone in that chat reports it, and then only that message.</li>
+              <li>
+                Honest limit: messages are encrypted on the way (HTTPS) but not end to end, so whoever runs this server
+                could technically read them. Use Kept with a server run by someone you trust.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h2>Voice calls</h2>
+            <ul>
+              <li>
+                Calls go straight between the two devices, encrypted by the browser. They are never recorded or stored,
+                and no call history is kept.
+              </li>
+              <li>
+                To find a route between you, your browser asks a STUN server for its public address. Unless this server
+                runs its own, that is Google's public STUN server, which sees your IP address but nothing of the call.
+              </li>
+              <li>
+                When no direct route exists, audio passes through this server's relay, still encrypted, so the relay
+                cannot listen.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h2>What you control</h2>
+            <ul>
+              <li>
+                Online status and read receipts start off, and you decide whether to turn them on. You can also hide
+                your online status from one person.
+              </li>
+              <li>
+                Chats can let messages fade after an hour, a day, a week or a month. Faded means deleted for real.
+              </li>
+              <li>Deleting a message erases it for everyone, files included.</li>
+              <li>Export everything you can see, any time, from Profile, Account.</li>
+              <li>
+                Deleting your account removes every message you sent, your files, contacts, sessions and direct chats.
+                It cannot be undone.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h2>Logs</h2>
+            <ul>
+              <li>
+                The web server keeps ordinary access logs (time, address, page) to spot abuse and fix problems. They
+                never contain message text or sign-in keys.
+              </li>
+            </ul>
+          </div>
+        </section>
+      </article>
+    </main>
+  );
+}

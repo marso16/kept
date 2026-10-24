@@ -36,7 +36,15 @@ export interface Recorder {
 /** Explains why recording could not start, in words for the person. */
 export function micError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
-  if (name === "NotAllowedError") return "Microphone access is blocked. Allow it in the browser's site settings.";
+  if (name === "NotAllowedError") {
+    // Chromium says "by system" when the operating system, not the site setting, is blocking it.
+    if (e instanceof DOMException && /system/i.test(e.message)) {
+      return /Windows/.test(navigator.userAgent)
+        ? "Windows is blocking the microphone. Turn on microphone access for desktop apps in Settings, Privacy & security, Microphone, then restart the browser."
+        : "Your device is blocking the microphone for this browser. Allow it in the system's privacy settings, then restart the browser.";
+    }
+    return "Microphone access is blocked for this site. Click the icon left of the address, set Microphone to Allow, then reload.";
+  }
   if (name === "NotFoundError") return "No microphone was found.";
   if (name === "NotReadableError") return "The microphone is in use by another app.";
   return e instanceof Error ? e.message : "Could not start recording.";

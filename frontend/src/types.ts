@@ -14,6 +14,11 @@ export interface Message {
   attachments: Attachment[];
   /** Grouped by emoji, in the order first used. */
   reactions: Reaction[];
+  /** Unix milliseconds when it fades, unless kept. Absent: it never fades. */
+  fade_at?: number | null;
+  /** On the chat's Kept shelf; it never fades. */
+  kept?: boolean;
+  kept_by?: string | null;
 }
 
 export interface Reaction {
@@ -76,6 +81,30 @@ export interface Conversation {
   last_message: Message | null;
   unread: number;
   created_at: number;
+  /** New messages fade after this many seconds; null means they stay. */
+  fade_after_secs?: number | null;
+  fade_set_by?: string | null;
+}
+
+export type CallEndReason = "hung_up" | "declined" | "missed" | "busy" | "answered_elsewhere" | "connection_lost";
+
+/** Same shape as the browser's RTCIceServer. */
+export interface IceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+/** Matches FADE_CHOICES on the server. */
+export const FADE_CHOICES = [
+  { seconds: 3600, label: "1 hour" },
+  { seconds: 86_400, label: "1 day" },
+  { seconds: 7 * 86_400, label: "7 days" },
+  { seconds: 30 * 86_400, label: "30 days" },
+];
+
+export function fadeLabel(seconds: number): string {
+  return FADE_CHOICES.find((c) => c.seconds === seconds)?.label ?? `${Math.round(seconds / 3600)} hours`;
 }
 
 export interface Presence {
@@ -197,4 +226,10 @@ export type ServerEvent =
   | { type: "conversation_changed"; id: number }
   | { type: "conversation_removed"; id: number }
   | { type: "presence"; username: string; presence: Presence | null }
+  | { type: "messages_faded"; conversation_id: number; ids: number[] }
+  | { type: "call_incoming"; call_id: string; conversation_id: number; from: string; sdp: string }
+  | { type: "call_ringing"; call_id: string }
+  | { type: "call_accepted"; call_id: string; sdp: string }
+  | { type: "call_ice"; call_id: string; candidate: string }
+  | { type: "call_ended"; call_id: string; reason: CallEndReason }
   | { type: "signed_out" };

@@ -13,12 +13,15 @@ pub(super) const MESSAGE_COLUMNS: &str = "
     m.deleted_at IS NOT NULL AS deleted,
     q.id AS reply_id, qs.username AS reply_from,
     CASE WHEN q.deleted_at IS NULL THEN left(q.body, 160) ELSE '' END AS reply_body,
-    q.deleted_at IS NOT NULL AS reply_deleted";
+    q.deleted_at IS NOT NULL AS reply_deleted,
+    (extract(epoch FROM m.fade_at) * 1000)::BIGINT AS fade_at,
+    m.kept_at IS NOT NULL AS kept, ks.username AS kept_by";
 
 pub(super) const MESSAGE_JOINS: &str = "
     JOIN users s ON s.id = m.sender_id
     LEFT JOIN messages q ON q.id = m.reply_to
-    LEFT JOIN users qs ON qs.id = q.sender_id";
+    LEFT JOIN users qs ON qs.id = q.sender_id
+    LEFT JOIN users ks ON ks.id = m.kept_by";
 
 #[derive(sqlx::FromRow)]
 pub(super) struct MessageRow {
@@ -33,6 +36,9 @@ pub(super) struct MessageRow {
     reply_from: Option<String>,
     reply_body: Option<String>,
     reply_deleted: Option<bool>,
+    fade_at: Option<i64>,
+    kept: bool,
+    kept_by: Option<String>,
 }
 
 impl From<MessageRow> for Message {
@@ -57,6 +63,9 @@ impl From<MessageRow> for Message {
             deleted: row.deleted,
             attachments: Vec::new(),
             reactions: Vec::new(),
+            fade_at: row.fade_at,
+            kept: row.kept,
+            kept_by: row.kept_by,
         }
     }
 }
@@ -83,9 +92,12 @@ impl Db {
         attachments: &[i64],
     ) -> sqlx::Result<Option<Message>> {
         let mut tx = self.pool.begin().await?;
+        // The chat's fade setting at this moment decides when the message fades.
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO messages (conversation_id, sender_id, body, reply_to)
-             VALUES ($1, $2, $3, $4) RETURNING id",
+            "INSERT INTO messages (conversation_id, sender_id, body, reply_to, fade_at)
+             SELECT $1, $2, $3, $4, now() + make_interval(secs => c.fade_after_secs::DOUBLE PRECISION)
+             FROM conversations c WHERE c.id = $1
+             RETURNING id",
         )
         .bind(conversation_id)
         .bind(sender.id)
@@ -152,13 +164,16 @@ impl Db {
         Ok(())
     }
 
-    /// The text is erased, not just hidden.
+    /// The text is erased, not just hidden, and it leaves the Kept shelf.
     pub async fn delete_message(&self, id: i64) -> sqlx::Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("UPDATE messages SET body = '', deleted_at = now() WHERE id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE messages SET body = '', deleted_at = now(), kept_at = NULL, kept_by = NULL
+             WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM message_reactions WHERE message_id = $1")
             .bind(id)
             .execute(&mut *tx)

@@ -4,6 +4,7 @@ mod calm;
 mod consent;
 mod contacts;
 mod conversations;
+mod fade;
 mod messages;
 mod push;
 mod reactions;
@@ -47,6 +48,7 @@ pub use attachments::{FileKeys, NewAttachment, StoredFile};
 pub use calm::QuietRow;
 pub use contacts::ContactRow;
 pub use conversations::Membership;
+pub use fade::Faded;
 pub use messages::MessageMeta;
 pub use push::PushTarget;
 

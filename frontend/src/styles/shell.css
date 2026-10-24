@@ -419,3 +419,85 @@ mark {
 .invite-info .mono {
   font-size: 13px;
 }
+
+/* ---------- profile menu ---------- */
+.panel-head-back {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.panel-head-back .icon-btn {
+  margin-left: -8px;
+  margin-bottom: 2px;
+}
+.me-text {
+  flex: 1;
+  min-width: 0;
+}
+.me-handle {
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-list {
+  display: grid;
+  border-top: 1px solid var(--ink);
+  margin-bottom: 22px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 4px 13px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.settings-row:hover .settings-title,
+.settings-row:focus-visible .settings-title {
+  color: var(--signal);
+}
+.settings-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.settings-title {
+  font-weight: 500;
+}
+.settings-summary {
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A square-cornered chevron drawn with two borders. */
+.settings-chevron {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-top: 1.75px solid var(--ink-2);
+  border-right: 1.75px solid var(--ink-2);
+  transform: rotate(45deg);
+  margin-right: 4px;
+}
+.settings-row:hover .settings-chevron {
+  border-color: var(--signal);
+}
+.trust-note {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--ink-3);
+  text-align: center;
+}
+.trust-note a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.trust-note a:hover {
+  color: var(--signal);
+}

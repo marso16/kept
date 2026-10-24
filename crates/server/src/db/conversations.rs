@@ -36,6 +36,8 @@ struct SummaryRow {
     created_at: i64,
     last_id: Option<i64>,
     unread: i64,
+    fade_after_secs: Option<i32>,
+    fade_set_by: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -203,7 +205,7 @@ impl Db {
         only: Option<i64>,
     ) -> sqlx::Result<Vec<Conversation>> {
         let rows: Vec<SummaryRow> = sqlx::query_as(
-            "SELECT c.id, c.kind, c.title,
+            "SELECT c.id, c.kind, c.title, c.fade_after_secs, fb.username AS fade_set_by,
                     (extract(epoch FROM c.created_at) * 1000)::BIGINT AS created_at,
                     (SELECT MAX(id) FROM messages WHERE conversation_id = c.id) AS last_id,
                     (SELECT count(*) FROM messages x
@@ -211,6 +213,7 @@ impl Db {
                        AND x.deleted_at IS NULL AND x.id > me.last_read_id) AS unread
              FROM conversation_members me
              JOIN conversations c ON c.id = me.conversation_id
+             LEFT JOIN users fb ON fb.id = c.fade_set_by
              WHERE me.user_id = $1 AND ($2::BIGINT IS NULL OR c.id = $2)",
         )
         .bind(user.id)
@@ -268,6 +271,8 @@ impl Db {
                 last_message: row.last_id.and_then(|id| last.remove(&id)),
                 unread: row.unread,
                 created_at: row.created_at,
+                fade_after_secs: row.fade_after_secs,
+                fade_set_by: row.fade_set_by,
             })
             .collect();
         list.sort_by_key(|c| {

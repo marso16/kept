@@ -3,14 +3,14 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use proto::{
     AddMember, Conversation, CreateGroup, EditRequest, Message, OpenDirect, ReactRequest,
-    ReadRequest, RenameGroup, SendRequest,
+    ReadRequest, RenameGroup, SendRequest, SetFade,
 };
 use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::AuthUser;
 use crate::error::AppError;
-use crate::{chat, conversations};
+use crate::{chat, conversations, fade};
 
 pub async fn list(
     State(state): State<AppState>,
@@ -156,4 +156,40 @@ pub async fn unreact(
     Path(id): Path<i64>,
 ) -> Result<Json<Message>, AppError> {
     Ok(Json(chat::react(&state, &auth.user, id, None).await?))
+}
+
+pub async fn set_fade(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<SetFade>,
+) -> Result<Json<Conversation>, AppError> {
+    Ok(Json(
+        fade::set_fade(&state, &auth.user, id, req.seconds).await?,
+    ))
+}
+
+/// The chat's Kept shelf.
+pub async fn kept(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<Message>>, AppError> {
+    Ok(Json(fade::shelf(&state, &auth.user, id).await?))
+}
+
+pub async fn keep(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(fade::keep(&state, &auth.user, id, true).await?))
+}
+
+pub async fn unkeep(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(fade::keep(&state, &auth.user, id, false).await?))
 }

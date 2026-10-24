@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { copy, errorText, newHandle, setPresenceVisible, setReceiptsVisible, signOut, toast } from "../actions";
 import { type PushStatus, disablePush, enablePush, pushStatus } from "../push";
 import { useStore } from "../store";
@@ -6,11 +6,59 @@ import { AccountCard } from "./AccountCard";
 import { CalmCard } from "./CalmCard";
 import { Avatar } from "./Avatar";
 import { ConfirmButton } from "./ConfirmButton";
+import { BackIcon } from "./Icons";
 import { InviteCard } from "./InviteCard";
 
+type Section = "sharing" | "notifications" | "calm" | "privacy" | "account";
+
+const SECTIONS: { id: Section; title: string; eyebrow: string }[] = [
+  { id: "sharing", title: "Handle and invites", eyebrow: "How people find you" },
+  { id: "notifications", title: "Notifications", eyebrow: "This device" },
+  { id: "calm", title: "Calm", eyebrow: "Quiet hours and pauses" },
+  { id: "privacy", title: "Privacy", eyebrow: "What others see" },
+  { id: "account", title: "Account", eyebrow: "Password, devices, your data" },
+];
+
+/** A short menu; each group of settings opens on its own page with a way back. */
 export function ProfilePanel() {
-  const profile = useStore((s) => s.profile);
-  const username = useStore((s) => s.session?.username ?? "");
+  const [section, setSection] = useState<Section | null>(null);
+  const open = SECTIONS.find((s) => s.id === section);
+
+  // A new page starts at the top, not where the last one was scrolled to.
+  // Braces matter: newer browsers return a Promise from scrollTo, and an effect
+  // must return nothing or a cleanup function.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo(0, 0);
+  }, [section]);
+
+  if (open) {
+    return (
+      <>
+        <header className="panel-head panel-head-back">
+          <button className="icon-btn" onClick={() => setSection(null)} aria-label="Back to Profile">
+            <BackIcon />
+          </button>
+          <div>
+            <p className="eyebrow">{open.eyebrow}</p>
+            <h2>{open.title}</h2>
+          </div>
+        </header>
+        <div className="list-scroll" ref={scroller}>
+          {open.id === "sharing" && (
+            <>
+              <HandleCard />
+              <InviteCard />
+            </>
+          )}
+          {open.id === "notifications" && <NotificationsCard />}
+          {open.id === "calm" && <CalmCard />}
+          {open.id === "privacy" && <PrivacyCard />}
+          {open.id === "account" && <AccountCard />}
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -18,72 +66,127 @@ export function ProfilePanel() {
         <p className="eyebrow">You</p>
         <h2>Profile</h2>
       </header>
-
-      <div className="list-scroll">
-        <div className="me">
-          <Avatar name={username} size={48} />
-          <div>
-            <p className="me-name">{username}</p>
-            <p className="hint">Only people you accept can message you.</p>
-          </div>
-        </div>
-
-        <section className="card">
-          <h3 className="section-title">Your handle</h3>
-          <p className="big-mono">{profile?.handle ?? "..."}</p>
-          <p className="hint">
-            People need the full handle, number included, to send you a request. Your name alone is not enough.
-          </p>
-          <div className="card-actions">
-            <button className="btn" disabled={!profile} onClick={() => profile && copy(profile.handle, "Handle")}>
-              Copy handle
+      <div className="list-scroll" ref={scroller}>
+        <Me />
+        <nav className="settings-list" aria-label="Settings">
+          {SECTIONS.map((s) => (
+            <button key={s.id} className="settings-row" onClick={() => setSection(s.id)}>
+              <span className="settings-text">
+                <span className="settings-title">{s.title}</span>
+                <span className="settings-summary">
+                  <Summary section={s.id} />
+                </span>
+              </span>
+              <span className="settings-chevron" aria-hidden="true" />
             </button>
-            <ConfirmButton
-              label="New number"
-              confirmLabel="Replace number?"
-              onConfirm={newHandle}
-            />
-          </div>
-        </section>
-
-        <InviteCard />
-
-        <NotificationsCard />
-
-        <CalmCard />
-
-        <section className="card">
-          <h3 className="section-title">Privacy</h3>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={profile?.show_presence ?? false}
-              disabled={!profile}
-              onChange={(e) => void setPresenceVisible(e.target.checked)}
-            />
-            <span>Show contacts when I am online</span>
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={profile?.show_read_receipts ?? false}
-              disabled={!profile}
-              onChange={(e) => void setReceiptsVisible(e.target.checked)}
-            />
-            <span>Show when I have read messages</span>
-          </label>
-          <p className="hint">
-            Both start off. Each works both ways: while yours is off, you do not see other people's either.
-          </p>
-        </section>
-
-        <AccountCard />
-
+          ))}
+        </nav>
         <button className="btn btn-quiet btn-block signout" onClick={() => signOut()}>
           Sign out
         </button>
+        <p className="trust-note">
+          No ads, no tracking, nothing sold.{" "}
+          <a href="/privacy" target="_blank" rel="noopener">
+            How Kept handles your data
+          </a>
+        </p>
       </div>
     </>
+  );
+}
+
+/** Name, handle and a quick copy: the things people come to Profile for most. */
+function Me() {
+  const profile = useStore((s) => s.profile);
+  const username = useStore((s) => s.session?.username ?? "");
+  return (
+    <div className="me">
+      <Avatar name={username} size={48} />
+      <div className="me-text">
+        <p className="me-name">{username}</p>
+        <p className="me-handle mono">{profile?.handle ?? "..."}</p>
+      </div>
+      <button className="btn btn-small" disabled={!profile} onClick={() => profile && copy(profile.handle, "Handle")}>
+        Copy
+      </button>
+    </div>
+  );
+}
+
+/** One line under each menu row, so the current state shows without opening it. */
+function Summary({ section }: { section: Section }) {
+  const profile = useStore((s) => s.profile);
+  const [push, setPush] = useState<PushStatus | null>(null);
+  useEffect(() => {
+    if (section === "notifications") pushStatus().then(setPush, () => setPush("unavailable"));
+  }, [section]);
+  switch (section) {
+    case "sharing":
+      return <>Your handle, invite link and limited links</>;
+    case "notifications":
+      return <>{push === "on" ? "On for this device" : push === null ? "..." : "Off for this device"}</>;
+    case "calm":
+      return <>Pause, quiet hours, who can always reach you</>;
+    case "privacy":
+      if (!profile) return <>...</>;
+      return (
+        <>
+          Online status {profile.show_presence ? "shown" : "hidden"}, read receipts{" "}
+          {profile.show_read_receipts ? "on" : "off"}
+        </>
+      );
+    case "account":
+      return <>Password, signed-in devices, export, delete</>;
+  }
+}
+
+function HandleCard() {
+  const profile = useStore((s) => s.profile);
+  return (
+    <section className="card">
+      <h3 className="section-title">Your handle</h3>
+      <p className="big-mono">{profile?.handle ?? "..."}</p>
+      <p className="hint">
+        People need the full handle, number included, to send you a request. Your name alone is not enough.
+      </p>
+      <div className="card-actions">
+        <button className="btn" disabled={!profile} onClick={() => profile && copy(profile.handle, "Handle")}>
+          Copy handle
+        </button>
+        <ConfirmButton label="New number" confirmLabel="Replace number?" onConfirm={newHandle} />
+      </div>
+    </section>
+  );
+}
+
+function PrivacyCard() {
+  const profile = useStore((s) => s.profile);
+  return (
+    <section className="card">
+      <h3 className="section-title">Privacy</h3>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={profile?.show_presence ?? false}
+          disabled={!profile}
+          onChange={(e) => void setPresenceVisible(e.target.checked)}
+        />
+        <span>Show contacts when I am online</span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={profile?.show_read_receipts ?? false}
+          disabled={!profile}
+          onChange={(e) => void setReceiptsVisible(e.target.checked)}
+        />
+        <span>Show when I have read messages</span>
+      </label>
+      <p className="hint">
+        Both start off. Each works both ways: while yours is off, you do not see other people's either. You can also
+        hide your status from one person in Contacts, under Settings.
+      </p>
+    </section>
   );
 }
 

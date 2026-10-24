@@ -185,7 +185,12 @@ const words = (query: string) =>
 function snippet(body: string, query: string): string {
   const flat = body.replace(/\s+/g, " ");
   const lower = flat.toLowerCase();
-  const first = Math.min(...words(query).map((w) => lower.indexOf(w)).filter((i) => i >= 0), flat.length);
+  const first = Math.min(
+    ...words(query)
+      .map((w) => lower.indexOf(w))
+      .filter((i) => i >= 0),
+    flat.length,
+  );
   if (flat.length <= 90 || first === flat.length) return flat.slice(0, 90);
   const start = Math.max(0, first - 30);
   return `${start > 0 ? "..." : ""}${flat.slice(start, start + 90)}${start + 90 < flat.length ? "..." : ""}`;
@@ -197,9 +202,5 @@ function Highlight({ text, query }: { text: string; query: string }) {
   if (!terms.length) return <>{text}</>;
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${terms.join("|")})`, "giu");
   const parts = text.split(pattern);
-  return (
-    <>
-      {parts.map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : part))}
-    </>
-  );
+  return <>{parts.map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : part))}</>;
 }

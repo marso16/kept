@@ -1,12 +1,14 @@
 pub mod account;
 pub mod attachments;
 pub mod auth;
+pub mod calls;
 pub mod calm;
 pub mod chat;
 pub mod contacts;
 pub mod conversations;
 pub mod db;
 pub mod error;
+pub mod fade;
 pub mod hub;
 pub mod limiter;
 pub mod links;
@@ -24,6 +26,7 @@ mod web;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use calls::{Calls, IceConfig};
 use db::Db;
 use hub::Hub;
 use limiter::RateLimiter;
@@ -49,6 +52,10 @@ pub struct AppState {
     pub links: Arc<LinkSigner>,
     /// Single-use tickets for browser WebSockets.
     pub tickets: Arc<Tickets>,
+    /// Voice calls in progress.
+    pub calls: Arc<Calls>,
+    /// STUN/TURN servers handed to browsers for calls.
+    pub ice: Arc<IceConfig>,
 }
 
 impl AppState {
@@ -67,6 +74,13 @@ impl AppState {
             admins: Arc::new(admins),
             links: Arc::new(LinkSigner::random()),
             tickets: Arc::new(Tickets::default()),
+            calls: Arc::new(Calls::default()),
+            ice: Arc::new(IceConfig::default()),
         }
+    }
+
+    pub fn with_ice(mut self, ice: IceConfig) -> Self {
+        self.ice = Arc::new(ice);
+        self
     }
 }

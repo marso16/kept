@@ -104,7 +104,11 @@ button:disabled {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
-  transition: background 0.12s, color 0.12s, transform 0.08s, box-shadow 0.08s;
+  transition:
+    background 0.12s,
+    color 0.12s,
+    transform 0.08s,
+    box-shadow 0.08s;
 }
 .btn:hover:not(:disabled) {
   background: var(--ink);
@@ -177,7 +181,9 @@ button:disabled {
   border: var(--line) solid var(--rule-soft);
   border-radius: var(--radius);
   outline: none;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
 }
 .input::placeholder {
   color: var(--ink-3);
@@ -381,9 +387,12 @@ button:disabled {
 select.input {
   appearance: none;
   cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
     linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-position:
+    calc(100% - 16px) 50%,
+    calc(100% - 11px) 50%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   padding-right: 32px;

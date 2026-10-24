@@ -152,7 +152,12 @@ export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClo
             if (adding) void addMember(convo.id, adding).then(() => setAdding(""));
           }}
         >
-          <select className="input" value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Contact to add">
+          <select
+            className="input"
+            value={adding}
+            onChange={(e) => setAdding(e.target.value)}
+            aria-label="Contact to add"
+          >
             <option value="">Add one of your contacts</option>
             {addable.map((c) => (
               <option key={c.username} value={c.username}>

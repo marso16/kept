@@ -89,7 +89,10 @@ export function ReportsPanel() {
             )}
             {r.status === "open" ? (
               <div className="card-actions">
-                <button className="btn btn-small" onClick={() => act(() => api.resolveReport(r.id, "dismiss"), "Report dismissed")}>
+                <button
+                  className="btn btn-small"
+                  onClick={() => act(() => api.resolveReport(r.id, "dismiss"), "Report dismissed")}
+                >
                   Dismiss
                 </button>
                 {r.message_id !== null && !r.message_gone && (

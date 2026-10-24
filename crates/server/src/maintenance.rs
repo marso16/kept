@@ -18,6 +18,17 @@ pub fn spawn(state: AppState) {
             crate::calm::send_summaries(&summaries).await;
         }
     });
+    // Every few minutes: messages whose time is up fade.
+    let fading = state.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(5 * 60));
+        loop {
+            tick.tick().await;
+            if let Err(e) = crate::fade::sweep(&fading).await {
+                tracing::warn!("fading messages: {e:?}");
+            }
+        }
+    });
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(3600));
         loop {

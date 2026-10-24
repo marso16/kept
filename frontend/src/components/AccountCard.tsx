@@ -95,7 +95,10 @@ function PasswordSection() {
 function DevicesSection() {
   const [others, setOthers] = useState<number | null>(null);
   useEffect(() => {
-    api.sessions().then((s) => setOthers(s.others), () => setOthers(null));
+    api.sessions().then(
+      (s) => setOthers(s.others),
+      () => setOthers(null),
+    );
   }, []);
 
   return (
@@ -163,7 +166,12 @@ function DeleteSection() {
           {error && <p className="error">{error}</p>}
           <div className="card-actions">
             {password && !busy ? (
-              <ConfirmButton className="btn btn-danger" label="Delete my account" confirmLabel="Delete forever?" onConfirm={() => void remove()} />
+              <ConfirmButton
+                className="btn btn-danger"
+                label="Delete my account"
+                confirmLabel="Delete forever?"
+                onConfirm={() => void remove()}
+              />
             ) : (
               <button className="btn btn-danger" disabled>
                 {busy ? "Deleting" : "Delete my account"}

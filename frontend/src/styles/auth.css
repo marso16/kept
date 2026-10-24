@@ -13,11 +13,7 @@
   justify-content: space-between;
   gap: 48px;
   /* Faint ledger rules, like a notebook page. */
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0 35px,
-    rgba(233, 228, 214, 0.06) 35px 36px
-  );
+  background-image: repeating-linear-gradient(to bottom, transparent 0 35px, rgba(233, 228, 214, 0.06) 35px 36px);
 }
 .auth-pitch h1 {
   font-size: clamp(36px, 5vw, 64px);
@@ -105,5 +101,111 @@
   }
   .auth-points {
     display: none;
+  }
+}
+
+.auth-privacy {
+  display: inline-block;
+  margin-top: 22px;
+  font: 12px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: inherit;
+  opacity: 0.75;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-privacy:hover {
+  color: var(--signal);
+  opacity: 1;
+}
+
+/* ---------- privacy page ---------- */
+.privacy {
+  height: 100dvh;
+  overflow-y: auto;
+  background: var(--paper);
+}
+.privacy-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  background: var(--paper);
+  border-bottom: var(--line) solid var(--ink);
+}
+.privacy-head a:first-child {
+  color: inherit;
+}
+.privacy-body {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+.privacy-body h1 {
+  margin: 6px 0 14px;
+  font-size: clamp(28px, 5vw, 40px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.privacy-lead {
+  font-size: 17px;
+  color: var(--ink-2);
+  max-width: 560px;
+}
+.privacy-points {
+  display: grid;
+  gap: 18px;
+  margin-top: 32px;
+}
+.privacy-points > div {
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--hard-shadow);
+  padding: 18px 20px;
+}
+.privacy-points h2 {
+  font: 500 12px/1.4 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ink);
+}
+.privacy-points ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.privacy-points li {
+  position: relative;
+  padding: 9px 0 9px 20px;
+  border-bottom: 1px solid var(--rule-soft);
+  line-height: 1.5;
+}
+.privacy-points li:last-child {
+  border-bottom: 0;
+}
+/* A small vermilion square instead of a round bullet. */
+.privacy-points li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 17px;
+  width: 6px;
+  height: 6px;
+  background: var(--signal);
+}
+@media (max-width: 760px) {
+  .privacy-head {
+    padding: 12px 16px;
+  }
+  .privacy-body {
+    padding: 28px 16px 48px;
   }
 }

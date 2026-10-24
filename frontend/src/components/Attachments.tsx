@@ -1,4 +1,11 @@
-import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { errorText, toast } from "../actions";
 import { cancelDownload, downloadFile, humanSize, isImage, useDownload, useFileUrl } from "../files";
 import type { Attachment, Voice } from "../types";
@@ -18,7 +25,9 @@ export function AttachmentList({ files, onOpen }: { files: Attachment[]; onOpen:
           ))}
         </div>
       )}
-      {others.map((f) => (f.voice ? <VoicePlayer key={f.id} file={f} voice={f.voice} /> : <FileRow key={f.id} file={f} />))}
+      {others.map((f) =>
+        f.voice ? <VoicePlayer key={f.id} file={f} voice={f.voice} /> : <FileRow key={f.id} file={f} />,
+      )}
     </div>
   );
 }
@@ -47,7 +56,13 @@ function FileRow({ file }: { file: Attachment }) {
       </span>
       {busy ? <CloseIcon /> : <DownloadIcon />}
       {busy && (
-        <span className="file-progress" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <span
+          className="file-progress"
+          role="progressbar"
+          aria-valuenow={Math.round(progress * 100)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
           <span style={{ transform: `scaleX(${progress})` }} />
         </span>
       )}
@@ -75,7 +90,12 @@ function VoicePlayer({ file, voice }: { file: Attachment; voice: Voice }) {
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
   }, [state, duration]);
-  useEffect(() => () => audio.current?.pause(), []);
+  useEffect(
+    () => () => {
+      audio.current?.pause();
+    },
+    [],
+  );
 
   async function element(): Promise<HTMLAudioElement> {
     if (audio.current) return audio.current;
@@ -232,11 +252,33 @@ export function Lightbox({ file, onClose }: { file: Attachment; onClose: () => v
           <CloseIcon />
         </button>
       </div>
-      {url ? (
-        <img className="lightbox-img" src={url} alt={file.name} onClick={(e) => e.stopPropagation()} />
-      ) : (
-        <p className="lightbox-loading">Loading</p>
+      <LightboxImage file={file} url={url} />
+    </div>
+  );
+}
+
+/**
+ * The thumbnail shows at once, scaled up; the original fades in over it once
+ * loaded, so a big photo never leaves an empty screen.
+ */
+function LightboxImage({ file, url }: { file: Attachment; url: string | null }) {
+  const thumb = useFileUrl(file.id, true);
+  const [loaded, setLoaded] = useState(false);
+  const ratio = file.width && file.height ? file.width / file.height : 4 / 3;
+  if (!thumb && !url) return <p className="lightbox-loading">Loading</p>;
+  return (
+    <div className="lightbox-frame" style={{ "--ratio": ratio } as CSSProperties} onClick={(e) => e.stopPropagation()}>
+      {thumb && !loaded && <img className="lightbox-img is-preview" src={thumb} alt="" aria-hidden="true" />}
+      {url && (
+        <img
+          className={`lightbox-img${loaded ? "" : " is-loading"}`}
+          src={url}
+          alt={file.name}
+          decoding="async"
+          onLoad={() => setLoaded(true)}
+        />
       )}
+      {!loaded && <span className="lightbox-badge">Loading full size</span>}
     </div>
   );
 }

@@ -86,3 +86,18 @@ export const MoreIcon = () => (
     <path d="M4 10.5h3v3H4zM10.5 10.5h3v3h-3zM17 10.5h3v3h-3z" />
   </Icon>
 );
+export const PhoneIcon = () => (
+  <Icon>
+    <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z" />
+  </Icon>
+);
+export const HangUpIcon = () => (
+  <Icon>
+    <path d="M3 14.5v-2.5c5-4 13-4 18 0v2.5l-4 1-1-3.5c-2.5-.7-5.5-.7-8 0l-1 3.5z" />
+  </Icon>
+);
+export const MicOffIcon = () => (
+  <Icon>
+    <path d="M9 3h6v10H9zM5 11v2a7 7 0 0 0 14 0v-2M12 20v2M3 3l18 18" />
+  </Icon>
+);

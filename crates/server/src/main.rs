@@ -47,7 +47,15 @@ async fn main() -> anyhow::Result<()> {
     if admins.is_empty() {
         tracing::warn!("no ADMIN_USERS: nobody can review reports");
     }
-    let state = AppState::new(db, storage, push, admins);
+    let ice = server::calls::IceConfig::from_env();
+    if ice.has_turn() {
+        tracing::info!("voice calls: STUN and TURN configured");
+    } else {
+        tracing::warn!(
+            "voice calls: no TURN_URLS/TURN_SECRET, so calls on strict networks may not connect"
+        );
+    }
+    let state = AppState::new(db, storage, push, admins).with_ice(ice);
     maintenance::spawn(state.clone());
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;

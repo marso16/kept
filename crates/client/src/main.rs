@@ -121,12 +121,20 @@ async fn main() -> anyhow::Result<()> {
                         println!("this session was signed out from another device");
                         return Ok(());
                     }
-                    // Typing, read receipts and presence are for the web app.
+                    Ok(ServerEvent::CallIncoming { from, .. }) => {
+                        println!("{from} is calling you; answer in the web app");
+                    }
+                    // Typing, read receipts, presence and calls are for the web app.
                     Ok(
                         ServerEvent::ContactsChanged
                         | ServerEvent::Typing { .. }
                         | ServerEvent::Read { .. }
-                        | ServerEvent::Presence { .. },
+                        | ServerEvent::Presence { .. }
+                        | ServerEvent::MessagesFaded { .. }
+                        | ServerEvent::CallRinging { .. }
+                        | ServerEvent::CallAccepted { .. }
+                        | ServerEvent::CallIce { .. }
+                        | ServerEvent::CallEnded { .. },
                     ) => {}
                     Err(e) => println!("unrecognized server event: {e}"),
                 }

@@ -76,9 +76,7 @@ export function ContactsPanel() {
 
       <div className="list-scroll">
         {nothing && (
-          <p className="list-empty">
-            No contacts yet. Share your handle from Profile, or ask a friend for theirs.
-          </p>
+          <p className="list-empty">No contacts yet. Share your handle from Profile, or ask a friend for theirs.</p>
         )}
 
         <Section title="Requests for you" entries={contacts.incoming}>

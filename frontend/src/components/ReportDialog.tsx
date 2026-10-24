@@ -67,13 +67,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
         </fieldset>
         <label className="field">
           <span className="field-label">Anything else the moderators should know (optional)</span>
-          <textarea
-            className="input"
-            rows={3}
-            maxLength={500}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          <textarea className="input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <label className="check">
           <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />

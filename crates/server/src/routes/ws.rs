@@ -9,10 +9,10 @@ use tokio::sync::mpsc;
 
 use crate::AppState;
 use crate::auth::{AuthUser, bearer_token};
-use crate::chat;
 use crate::db::User;
 use crate::error::AppError;
 use crate::presence;
+use crate::{calls, chat};
 
 #[derive(Deserialize)]
 struct WsQuery {
@@ -72,6 +72,10 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
     let _ = tx.send(ServerEvent::Ready {
         username: user.username.clone(),
     });
+    // Opened from a call notification: ring here too.
+    for event in calls::ringing_for(&state, user.id) {
+        let _ = tx.send(event);
+    }
 
     let writer = tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
@@ -107,6 +111,23 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
             Ok(ClientEvent::Typing { conversation_id }) => {
                 chat::typing(&state, &user, conversation_id).await.err()
             }
+            Ok(ClientEvent::CallStart {
+                call_id,
+                conversation_id,
+                sdp,
+            }) => calls::start(&state, &user, &call_id, conversation_id, &sdp)
+                .await
+                .err(),
+            Ok(ClientEvent::CallAnswer { call_id, sdp }) => {
+                calls::answer(&state, &user, &call_id, &sdp).err()
+            }
+            Ok(ClientEvent::CallIce { call_id, candidate }) => {
+                calls::ice(&state, &user, &call_id, &candidate).err()
+            }
+            Ok(ClientEvent::CallEnd { call_id }) => {
+                calls::end(&state, &user, &call_id);
+                None
+            }
             Err(e) => Some(crate::error::AppError::BadRequest(format!(
                 "invalid event: {e}"
             ))),
@@ -119,8 +140,11 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
     }
 
     let last = state.hub.unregister(user.id, conn_id);
-    if last && let Err(e) = presence::went_offline(&state, &user).await {
-        tracing::warn!("announcing presence: {e}");
+    if last {
+        if let Err(e) = presence::went_offline(&state, &user).await {
+            tracing::warn!("announcing presence: {e}");
+        }
+        calls::went_offline(&state, user.id);
     }
     writer.abort();
     tracing::info!(username = %user.username, conn_id, "disconnected");
@@ -130,5 +154,15 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
 pub async fn ticket(State(state): State<AppState>, auth: AuthUser) -> axum::Json<proto::WsTicket> {
     axum::Json(proto::WsTicket {
         ticket: state.tickets.issue(&auth.token_hash),
+    })
+}
+
+/// STUN/TURN servers for connecting a call.
+pub async fn ice_servers(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> axum::Json<proto::IceServers> {
+    axum::Json(proto::IceServers {
+        ice_servers: state.ice.servers_for(&auth.user),
     })
 }

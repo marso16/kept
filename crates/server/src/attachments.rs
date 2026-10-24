@@ -1,8 +1,10 @@
 //! Uploading and serving files. Every file belongs to a conversation, and
 //! only its members can fetch it; the bucket itself stays private.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+
+use tokio::sync::Semaphore;
 
 use proto::{Attachment, MAX_ATTACHMENT_BYTES, MAX_VOICE_MS, MAX_WAVEFORM_BARS, Voice};
 
@@ -17,6 +19,10 @@ use crate::thumbs;
 
 const HOUR: Duration = Duration::from_secs(3600);
 const UPLOADS_PER_HOUR: usize = 200;
+
+/// Images decoded at the same time. Each can use up to 256 MB, so a burst of
+/// big photos waits its turn instead of running the server out of memory.
+static DECODES: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 
 fn storage(state: &AppState) -> Result<&Arc<Storage>, AppError> {
     state
@@ -104,6 +110,10 @@ pub async fn upload(
     let bytes = Arc::new(bytes);
     let image = {
         let bytes = Arc::clone(&bytes);
+        let _turn = DECODES
+            .acquire()
+            .await
+            .map_err(|_| AppError::Unavailable("the server is shutting down".into()))?;
         tokio::task::spawn_blocking(move || thumbs::inspect(&bytes)).await?
     };
     let key = format!("{conversation_id}/{}", new_token());

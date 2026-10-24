@@ -4,6 +4,7 @@ use anyhow::{Context, bail};
 use proto::{
     ContactEntry, ContactList, ContactRequestBody, Conversation, ConversationKind, CreateGroup,
     InviteLink, NewInvite, OpenDirect, Profile, RequestOutcome, RequestResult, SendRequest,
+    SetFade,
 };
 use reqwest::Method;
 
@@ -205,6 +206,29 @@ pub async fn run(api: &Api, chats: &mut Chats, command: &str, arg: &str) -> anyh
             let _: proto::Message = api
                 .post(&format!("/api/conversations/{id}/messages"), &request)
                 .await?;
+        }
+        "/fade" if !arg.is_empty() => {
+            let Some(id) = chats.current else {
+                bail!("no open conversation; use /chat <user> or /open <number>")
+            };
+            let seconds = match arg {
+                "off" => None,
+                "1h" => Some(3600),
+                "1d" => Some(86_400),
+                "7d" => Some(7 * 86_400),
+                "30d" => Some(30 * 86_400),
+                _ => bail!("usage: /fade <off|1h|1d|7d|30d>"),
+            };
+            let _: Conversation = api
+                .put(
+                    &format!("/api/conversations/{id}/fade"),
+                    &SetFade { seconds },
+                )
+                .await?;
+            match seconds {
+                Some(_) => println!("new messages here fade after {arg}"),
+                None => println!("new messages here stay"),
+            }
         }
         "/history" => {
             let Some(id) = chats.current else {

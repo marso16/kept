@@ -3,7 +3,10 @@
 use std::io::Cursor;
 
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, GenericImageView, ImageFormat, ImageReader, Limits, Rgb, RgbImage};
+use image::metadata::Orientation;
+use image::{
+    DynamicImage, GrayImage, ImageDecoder, ImageFormat, ImageReader, Limits, Rgb, RgbImage,
+};
 
 /// Longest side of a thumbnail, in pixels.
 const THUMB_SIDE: u32 = 640;
@@ -24,38 +27,120 @@ pub fn is_inline_image(mime: &str) -> bool {
     )
 }
 
+/// Largest side accepted for PNG, GIF and WebP, which must be decoded in full.
+const MAX_SIDE: u32 = 16_000;
+/// Largest side for JPEG, which is decoded at a reduced size (as little as
+/// 1/8 per side), so even very large photos stay cheap.
+const MAX_JPEG_SIDE: u32 = 30_000;
+/// Memory any one decode may use.
+const MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
 /// Decodes `bytes` if they are a JPEG, PNG, GIF or WebP image and makes a
-/// thumbnail. Limits stop tiny files that expand to huge images ("image bombs").
+/// thumbnail, turned upright using the photo's orientation tag. Limits stop
+/// tiny files that expand to huge images ("image bombs").
 pub fn inspect(bytes: &[u8]) -> Option<Image> {
-    let mut reader = ImageReader::new(Cursor::new(bytes))
+    let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    let mime = match reader.format()? {
+    let format = reader.format()?;
+    let mime = match format {
         ImageFormat::Jpeg => "image/jpeg",
         ImageFormat::Png => "image/png",
         ImageFormat::Gif => "image/gif",
         ImageFormat::WebP => "image/webp",
         _ => return None,
     };
+    // Size and orientation come from the headers, before any pixels are decoded.
     let mut limits = Limits::default();
-    limits.max_image_width = Some(12_000);
-    limits.max_image_height = Some(12_000);
-    limits.max_alloc = Some(256 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader.decode().ok()?;
-    let (width, height) = image.dimensions();
+    let max_side = if format == ImageFormat::Jpeg {
+        MAX_JPEG_SIDE
+    } else {
+        MAX_SIDE
+    };
+    limits.max_image_width = Some(max_side);
+    limits.max_image_height = Some(max_side);
+    limits.max_alloc = Some(MAX_ALLOC);
+    let mut decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    if width > max_side || height > max_side {
+        return None;
+    }
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+
+    let small = if format == ImageFormat::Jpeg {
+        drop(decoder);
+        scaled_jpeg(bytes)?
+    } else {
+        decoder.set_limits(limits).ok()?;
+        DynamicImage::from_decoder(decoder).ok()?
+    };
+    let mut thumb = small.thumbnail(THUMB_SIDE, THUMB_SIDE);
+    thumb.apply_orientation(orientation);
 
     let mut thumb_jpeg = Vec::new();
-    let flat = flatten_on_white(&image.thumbnail(THUMB_SIDE, THUMB_SIDE));
     JpegEncoder::new_with_quality(&mut thumb_jpeg, 82)
-        .encode_image(&flat)
+        .encode_image(&flatten_on_white(&thumb))
         .ok()?;
+    // Report the size as people see it: a sideways-stored photo swaps sides.
+    let (width, height) = if turns_sideways(orientation) {
+        (height, width)
+    } else {
+        (width, height)
+    };
     Some(Image {
         mime,
         width,
         height,
         thumb_jpeg,
     })
+}
+
+fn turns_sideways(orientation: Orientation) -> bool {
+    matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    )
+}
+
+/// Decodes a JPEG at the smallest built-in scale (1/1, 1/2, 1/4 or 1/8) that
+/// still covers the thumbnail, so a 100-megapixel photo costs about as much
+/// memory as a 2-megapixel one.
+fn scaled_jpeg(bytes: &[u8]) -> Option<DynamicImage> {
+    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+    decoder.set_max_decoding_buffer_size(MAX_ALLOC as usize);
+    let side = THUMB_SIDE as u16;
+    let (w, h) = decoder.scale(side, side).ok()?;
+    let pixels = decoder.decode().ok()?;
+    let (w, h) = (u32::from(w), u32::from(h));
+    match decoder.info()?.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => {
+            RgbImage::from_raw(w, h, pixels).map(DynamicImage::ImageRgb8)
+        }
+        jpeg_decoder::PixelFormat::L8 => {
+            GrayImage::from_raw(w, h, pixels).map(DynamicImage::ImageLuma8)
+        }
+        jpeg_decoder::PixelFormat::L16 => {
+            // Big-endian 16-bit grey; the high byte is plenty for a thumbnail.
+            let grey = pixels.as_chunks::<2>().0.iter().map(|p| p[0]).collect();
+            GrayImage::from_raw(w, h, grey).map(DynamicImage::ImageLuma8)
+        }
+        jpeg_decoder::PixelFormat::CMYK32 => {
+            // Adobe CMYK JPEGs store inverted values.
+            let rgb = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| {
+                    let k = u16::from(p[3]);
+                    [p[0], p[1], p[2]].map(|c| (u16::from(c) * k / 255) as u8)
+                })
+                .collect();
+            RgbImage::from_raw(w, h, rgb).map(DynamicImage::ImageRgb8)
+        }
+    }
 }
 
 /// JPEG has no transparency, so see-through pixels are painted on white.
@@ -68,4 +153,37 @@ fn flatten_on_white(image: &DynamicImage) -> RgbImage {
         out.put_pixel(x, y, Rgb([blend(p[0]), blend(p[1]), blend(p[2])]));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jpeg(width: u32, height: u32) -> Vec<u8> {
+        let image = RgbImage::from_fn(width, height, |x, y| {
+            Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+        });
+        let mut out = Vec::new();
+        JpegEncoder::new_with_quality(&mut out, 70)
+            .encode_image(&image)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn large_jpeg_gets_a_small_thumbnail() {
+        let image = inspect(&jpeg(4000, 1500)).expect("a thumbnail");
+        assert_eq!(
+            (image.mime, image.width, image.height),
+            ("image/jpeg", 4000, 1500)
+        );
+        let thumb = image::load_from_memory(&image.thumb_jpeg).unwrap();
+        assert_eq!(thumb.width(), THUMB_SIDE);
+        assert!(thumb.height() < THUMB_SIDE);
+    }
+
+    #[test]
+    fn not_an_image() {
+        assert!(inspect(b"%PDF-1.7 not a picture").is_none());
+    }
 }

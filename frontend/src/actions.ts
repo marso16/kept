@@ -5,16 +5,8 @@ import { clearFiles } from "./files";
 import { disablePush, registerServiceWorker } from "./push";
 import { openSocket } from "./socket";
 import { clearVoice } from "./voice";
-import {
-  type Chat,
-  chatOf,
-  convoTitle,
-  getState,
-  initialState,
-  mergeMessages,
-  saveSession,
-  setState,
-} from "./store";
+import { connectCalls, endCalls, onCallEvent } from "./calls";
+import { type Chat, chatOf, convoTitle, getState, initialState, mergeMessages, saveSession, setState } from "./store";
 import type { Boundaries, Conversation, Message, ServerEvent } from "./types";
 
 const PAGE = 50;
@@ -56,6 +48,7 @@ export function start() {
   // A notification click may have opened us on /?c=<chat> or /?panel=contacts.
   void refreshAll().then(() => openFromUrl(location.href));
   socket?.close();
+  connectCalls((event) => socket?.send(event) ?? false, toast);
   socket = openSocket({
     ticket: async () => (await api.wsTicket()).ticket,
     onEvent,
@@ -83,6 +76,7 @@ export function signOut(callServer = true) {
   })();
   readSent = {};
   typingSent = {};
+  endCalls();
   clearFiles();
   clearVoice();
   socket?.close();
@@ -187,6 +181,16 @@ function onEvent(event: ServerEvent) {
       signOut(false);
       toast("You were signed out on this device from another device.");
       break;
+    case "call_incoming":
+    case "call_ringing":
+    case "call_accepted":
+    case "call_ice":
+    case "call_ended":
+      onCallEvent(event);
+      break;
+    case "messages_faded":
+      removeFaded(event.conversation_id, event.ids);
+      break;
     case "presence":
       setState((s) => ({
         contacts: {
@@ -247,6 +251,37 @@ function applyUpdate(m: Message) {
       convos: convo?.last_message?.id === m.id ? { ...s.convos, [id]: { ...convo, last_message: m } } : s.convos,
     };
   });
+}
+
+/** Faded messages are gone for good: drop them, and blank quotes of them. */
+function removeFaded(id: number, ids: number[]) {
+  const gone = new Set(ids);
+  setState((s) => {
+    const chat = s.chats[id];
+    if (!chat) return {};
+    const messages = chat.messages
+      .filter((m) => !gone.has(m.id))
+      .map((m) => (m.reply_to && gone.has(m.reply_to.id) ? { ...m, reply_to: null } : m));
+    return { chats: { ...s.chats, [id]: { ...chat, messages } } };
+  });
+}
+
+/** Keeps a message (on the chat's shelf, never fades) or lets it fade again. */
+export async function setKept(m: Message, keep: boolean) {
+  try {
+    applyUpdate(await (keep ? api.keep(m.id) : api.unkeep(m.id)));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function setFade(id: number, seconds: number | null) {
+  try {
+    const convo = await api.setFade(id, seconds);
+    setState((s) => ({ convos: { ...s.convos, [id]: convo } }));
+  } catch (e) {
+    toast(errorText(e));
+  }
 }
 
 const TYPING_MS = 5000;

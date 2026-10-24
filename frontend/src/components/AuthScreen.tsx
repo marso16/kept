@@ -47,7 +47,13 @@ export function AuthScreen() {
           <li>
             <span>03</span>Every new contact needs your yes before they can write.
           </li>
+          <li>
+            <span>04</span>No ads, no tracking, no phone number. Nothing you say is sold.
+          </li>
         </ol>
+        <a className="auth-privacy" href="/privacy">
+          How Kept handles your data
+        </a>
       </section>
 
       <section className="auth-panel">

@@ -65,8 +65,7 @@ export function InviteCard() {
       <h3 className="section-title">Invite link</h3>
       <p className="mono-line">{permanent || "..."}</p>
       <p className="hint">
-        Anyone who opens this link becomes your contact right away, no request needed. Replace it if it spreads too
-        far.
+        Anyone who opens this link becomes your contact right away, no request needed. Replace it if it spreads too far.
       </p>
       <div className="card-actions">
         <button className="btn" disabled={!permanent} onClick={() => copy(permanent, "Link")}>
@@ -106,7 +105,9 @@ export function InviteCard() {
           Create and copy
         </button>
       </div>
-      {!once && hours === null && <p className="hint">Pick one person or a time limit; otherwise use the link above.</p>}
+      {!once && hours === null && (
+        <p className="hint">Pick one person or a time limit; otherwise use the link above.</p>
+      )}
 
       {links.length > 0 && (
         <ul className="list">

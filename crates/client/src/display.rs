@@ -25,6 +25,8 @@ commands:
   /attach <path> [caption]
                       send a file to the open conversation
   /history [n]        show the last n messages of the open conversation (default 50)
+  /fade <off|1h|1d|7d|30d>
+                      let new messages in the open conversation fade after that long
   /help               show this help
   /quit               exit
 anything else is sent to the open conversation";
@@ -57,10 +59,11 @@ pub fn print_message(m: &Message, me: &str, chats: &Chats) {
     } else {
         m.body.as_str()
     };
-    let edited = if m.edited_at.is_some() && !m.deleted {
-        " (edited)"
-    } else {
-        ""
+    let edited = match (m.edited_at.is_some() && !m.deleted, m.kept) {
+        (true, true) => " (edited, kept)",
+        (true, false) => " (edited)",
+        (false, true) => " (kept)",
+        (false, false) => "",
     };
     let who = if m.from == me { "you" } else { m.from.as_str() };
     if chats.current == Some(m.conversation_id) {

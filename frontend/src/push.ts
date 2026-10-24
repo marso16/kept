@@ -60,7 +60,8 @@ export async function enablePush() {
         throw new Error(subscribeErrorText(e));
       }));
   const json = subscription.toJSON();
-  if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error("The browser gave an incomplete subscription.");
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth)
+    throw new Error("The browser gave an incomplete subscription.");
   await api.pushSubscribe({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } });
 }
 

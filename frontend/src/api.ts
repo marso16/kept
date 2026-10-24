@@ -5,6 +5,7 @@ import type {
   Boundaries,
   ContactList,
   Conversation,
+  IceServer,
   InviteLink,
   InvitePreview,
   Message,
@@ -74,12 +75,7 @@ export async function fetchBlob(path: string): Promise<Blob> {
 }
 
 /** Uploads one file to a conversation, reporting progress from 0 to 1. */
-export function uploadFile(
-  conversationId: number,
-  file: File,
-  onProgress: (fraction: number) => void,
-  voice?: Voice,
-) {
+export function uploadFile(conversationId: number, file: File, onProgress: (fraction: number) => void, voice?: Voice) {
   const xhr = new XMLHttpRequest();
   let query = `name=${enc(file.name)}`;
   if (voice) query += `&voice_ms=${voice.duration_ms}&waveform=${voice.waveform.join(",")}`;
@@ -109,8 +105,7 @@ export function uploadFile(
 export const api = {
   register: (username: string, password: string) =>
     request<AuthResponse>("POST", "/api/register", { username, password }),
-  login: (username: string, password: string) =>
-    request<AuthResponse>("POST", "/api/login", { username, password }),
+  login: (username: string, password: string) => request<AuthResponse>("POST", "/api/login", { username, password }),
   /** Signs out the given session (the current one may already be cleared). */
   logoutAs: (session: string) => request<void>("POST", "/api/logout", undefined, session),
 
@@ -122,6 +117,7 @@ export const api = {
 
   me: () => request<Profile>("GET", "/api/me"),
   wsTicket: () => request<{ ticket: string }>("POST", "/api/ws-ticket"),
+  iceServers: () => request<{ ice_servers: IceServer[] }>("GET", "/api/calls/ice"),
   fileLink: (id: number, thumb: boolean) =>
     request<{ url: string }>("GET", `/api/attachments/${id}/link?thumb=${thumb}`),
   report: (req: { message_id?: number; username?: string; reason: string; note: string; block: boolean }) =>
@@ -160,23 +156,24 @@ export const api = {
   conversations: () => request<Conversation[]>("GET", "/api/conversations"),
   conversation: (id: number) => request<Conversation>("GET", `/api/conversations/${id}`),
   openDirect: (username: string) => request<Conversation>("POST", "/api/conversations/direct", { username }),
-  createGroup: (title: string, members: string[]) =>
-    request<Conversation>("POST", "/api/groups", { title, members }),
+  createGroup: (title: string, members: string[]) => request<Conversation>("POST", "/api/groups", { title, members }),
   renameGroup: (id: number, title: string) => request<Conversation>("PATCH", `/api/conversations/${id}`, { title }),
   addMember: (id: number, username: string) =>
     request<Conversation>("POST", `/api/conversations/${id}/members`, { username }),
   removeMember: (id: number, username: string) =>
     request<void>("DELETE", `/api/conversations/${id}/members/${enc(username)}`),
   history: (id: number, before?: number, limit = 50) =>
-    request<Message[]>(
-      "GET",
-      `/api/conversations/${id}/messages?limit=${limit}${before ? `&before=${before}` : ""}`,
-    ),
+    request<Message[]>("GET", `/api/conversations/${id}/messages?limit=${limit}${before ? `&before=${before}` : ""}`),
   send: (id: number, body: string, replyTo?: number, attachments: number[] = []) =>
     request<Message>("POST", `/api/conversations/${id}/messages`, { body, reply_to: replyTo ?? null, attachments }),
   markRead: (id: number, upTo: number) => request<void>("POST", `/api/conversations/${id}/read`, { up_to: upTo }),
   react: (id: number, emoji: string) => request<Message>("PUT", `/api/message/${id}/reaction`, { emoji }),
   unreact: (id: number) => request<Message>("DELETE", `/api/message/${id}/reaction`),
+  keep: (id: number) => request<Message>("PUT", `/api/message/${id}/keep`),
+  unkeep: (id: number) => request<Message>("DELETE", `/api/message/${id}/keep`),
+  kept: (id: number) => request<Message[]>("GET", `/api/conversations/${id}/kept`),
+  setFade: (id: number, seconds: number | null) =>
+    request<Conversation>("PUT", `/api/conversations/${id}/fade`, { seconds }),
   search: (q: string, conversation?: number, before?: number) =>
     request<Message[]>(
       "GET",
@@ -191,6 +188,5 @@ export const api = {
     request<CalmSettings>("PUT", "/api/me/calm/quiet-hours", hours),
   pause: (minutes: number) => request<CalmSettings>("POST", "/api/me/calm/pause", { minutes }),
   addBreakThrough: (user: string) => request<CalmSettings>("PUT", `/api/me/calm/break-through/${enc(user)}`),
-  removeBreakThrough: (user: string) =>
-    request<CalmSettings>("DELETE", `/api/me/calm/break-through/${enc(user)}`),
+  removeBreakThrough: (user: string) => request<CalmSettings>("DELETE", `/api/me/calm/break-through/${enc(user)}`),
 };

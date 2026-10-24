@@ -1,10 +1,20 @@
-import { type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   closeChat,
   contactAction,
   deleteMessage,
   editMessage,
   errorText,
+  setKept,
   loadOlder,
   notifyTyping,
   react,
@@ -25,13 +35,16 @@ import {
   type Message,
   type Presence,
   QUICK_REACTIONS,
+  fadeLabel,
 } from "../types";
 import { AttachmentList, Lightbox } from "./Attachments";
 import { Avatar } from "./Avatar";
 import { ConfirmButton } from "./ConfirmButton";
 import { GroupInfoDialog } from "./GroupDialogs";
+import { KeptDialog } from "./KeptDialog";
 import { ReportDialog, type ReportTarget } from "./ReportDialog";
-import { AttachIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, SendIcon } from "./Icons";
+import { AttachIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, PhoneIcon, SendIcon } from "./Icons";
+import { startCall, useCall } from "../calls";
 
 const MAX_CHARS = 4000;
 /** Messages from one person this close together are drawn as one group. */
@@ -79,6 +92,8 @@ function ChatScreen({ convo }: { convo: Conversation }) {
   const [dropped, setDropped] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [shelf, setShelf] = useState(false);
+  const call = useCall();
   const menuRef = useRef<HTMLDivElement>(null);
 
   // The small-screen menu closes on any click outside it.
@@ -90,7 +105,9 @@ function ChatScreen({ convo }: { convo: Conversation }) {
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [menu]);
-  useEffect(() => setMenu(false), [convo.id]);
+  useEffect(() => {
+    setMenu(false);
+  }, [convo.id]);
   const title = convoTitle(convo, me);
   const typers = Object.entries(typingMap)
     .filter(([, until]) => until > Date.now())
@@ -136,6 +153,17 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           </p>
         </div>
         {!online && <span className="tag tag-warn">Reconnecting</span>}
+        {peer && contact && (
+          <button
+            className="icon-btn head-call"
+            onClick={() => void startCall(convo.id, peer)}
+            disabled={!!call || !online}
+            aria-label={`Call ${peer}`}
+            title={call ? "You are in a call" : `Voice call ${peer}`}
+          >
+            <PhoneIcon />
+          </button>
+        )}
         {/* Inline on wide screens; behind the "more" button on small ones. */}
         <div ref={menuRef} className={`head-actions${menu ? " is-open" : ""}`}>
           <button
@@ -147,6 +175,16 @@ function ChatScreen({ convo }: { convo: Conversation }) {
             <MoreIcon />
           </button>
           <div className="head-menu">
+            <button
+              className="btn btn-quiet btn-small"
+              onClick={() => {
+                setMenu(false);
+                setShelf(true);
+              }}
+              title="Kept messages and fading"
+            >
+              Kept
+            </button>
             {group && (
               <button
                 className="btn btn-quiet btn-small"
@@ -183,6 +221,17 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           </div>
         </div>
       </header>
+      {convo.fade_after_secs ? (
+        <p className="fade-banner">
+          <span className="fade-banner-mark" aria-hidden="true" />
+          New messages fade after {fadeLabel(convo.fade_after_secs)}
+          {convo.fade_set_by ? ` (set by ${convo.fade_set_by === me ? "you" : convo.fade_set_by})` : ""}. Keep the ones
+          that matter.
+          <button className="fade-banner-link" onClick={() => setShelf(true)}>
+            Change
+          </button>
+        </p>
+      ) : null}
       <MessageList convo={convo} canWrite={canWrite} onDraft={setDraft} onReport={setReporting} />
       {canWrite ? (
         <Composer
@@ -200,6 +249,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
       )}
       {info && group && <GroupInfoDialog convo={convo} onClose={() => setInfo(false)} />}
       {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} />}
+      {shelf && <KeptDialog convo={convo} onClose={() => setShelf(false)} />}
     </section>
   );
 }
@@ -394,17 +444,27 @@ function Bubble({
   const mine = message.from === me;
   const quote = message.reply_to;
   const editable = mine && canWrite && Date.now() - message.sent_at < EDIT_WINDOW_MS;
-  const actions = !message.deleted && (canWrite || mine);
+  // Keeping needs no write access, so even a chat you can no longer write in has actions.
+  const actions = !message.deleted;
+  const fadeSoon =
+    !message.kept && message.fade_at && message.fade_at - Date.now() < 24 * 3600 * 1000 ? message.fade_at : null;
+  const hover = [
+    new Date(message.sent_at).toLocaleString(),
+    message.kept ? `Kept${message.kept_by ? ` by ${message.kept_by === me ? "you" : message.kept_by}` : ""}` : "",
+    !message.kept && message.fade_at ? `Fades ${new Date(message.fade_at).toLocaleString()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const [tray, setTray] = useState(false);
 
   return (
     <div
       id={`msg-${message.id}`}
-      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}`}
+      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}`}
     >
       {showName && <p className="msg-sender">{message.from}</p>}
       <div className="msg-body">
-        <div className="bubble" title={new Date(message.sent_at).toLocaleString()} onClick={onSelect}>
+        <div className="bubble" title={hover} onClick={onSelect}>
           {quote && (
             <button
               className="quote"
@@ -424,6 +484,8 @@ function Bubble({
             message.body && <span className="bubble-text">{message.body}</span>
           )}
           <span className="bubble-time">
+            {message.kept && <span className="kept-mark" aria-label="Kept" />}
+            {fadeSoon && <span className="fade-hint">{fadesIn(fadeSoon)} </span>}
             {message.edited_at && !message.deleted ? "edited " : ""}
             {clock(message.sent_at)}
           </span>
@@ -440,6 +502,9 @@ function Bubble({
                 React
               </button>
             )}
+            <button className="msg-action" onClick={() => void setKept(message, !message.kept)}>
+              {message.kept ? "Unkeep" : "Keep"}
+            </button>
             {editable && (
               <button className="msg-action" onClick={onEdit}>
                 Edit
@@ -727,9 +792,7 @@ function Composer({
                   {p.error ?? (p.done ? humanSize(p.file.size) : `${Math.round(p.progress * 100)}%`)}
                 </span>
               </span>
-              {!p.done && !p.error && (
-                <span className="pending-bar" style={{ transform: `scaleX(${p.progress})` }} />
-              )}
+              {!p.done && !p.error && <span className="pending-bar" style={{ transform: `scaleX(${p.progress})` }} />}
               <button className="icon-btn" onClick={() => removePending(p.key)} aria-label={`Remove ${p.file.name}`}>
                 <CloseIcon />
               </button>
@@ -857,4 +920,10 @@ function RecordingBar({
 function attachmentLabel(m: Message): string {
   const voice = m.attachments.length === 1 && m.attachments[0].voice;
   return voice ? `Voice message ${voiceTime(voice.duration_ms)}` : "Attachment";
+}
+
+/** "fades in 40 min", "fades in 3 h". */
+function fadesIn(ms: number): string {
+  const minutes = Math.max(1, Math.round((ms - Date.now()) / 60_000));
+  return minutes < 60 ? `fades in ${minutes} min` : `fades in ${Math.round(minutes / 60)} h`;
 }

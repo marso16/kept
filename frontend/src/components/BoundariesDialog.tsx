@@ -35,8 +35,8 @@ export function BoundariesDialog({ entry, onClose }: { entry: ContactEntry; onCl
           <span>Can see when I am online</span>
         </label>
         <p className="hint">
-          When off, neither of you sees the other's online status or last seen, even if you share it with everyone
-          else. {name} is not told.
+          When off, neither of you sees the other's online status or last seen, even if you share it with everyone else.{" "}
+          {name} is not told.
         </p>
         <div className="card-actions">
           <button type="button" className="btn" onClick={onClose}>

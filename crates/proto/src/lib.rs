@@ -41,6 +41,25 @@ pub struct Message {
     /// Grouped by emoji, in the order they were first used.
     #[serde(default)]
     pub reactions: Vec<Reaction>,
+    /// Unix milliseconds when it fades, unless kept. None: it never fades.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_at: Option<i64>,
+    /// On the chat's Kept shelf; it never fades.
+    #[serde(default)]
+    pub kept: bool,
+    /// Who kept it (None if that account was deleted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_by: Option<String>,
+}
+
+/// How long new messages can last in a chat set to fade: an hour, a day, a
+/// week or a month.
+pub const FADE_CHOICES: [i32; 4] = [3600, 86_400, 7 * 86_400, 30 * 86_400];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetFade {
+    /// One of `FADE_CHOICES`, or None so new messages stay.
+    pub seconds: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +175,12 @@ pub struct Conversation {
     pub unread: i64,
     /// Unix milliseconds; orders conversations that have no messages yet.
     pub created_at: i64,
+    /// New messages fade after this many seconds; None means they stay.
+    #[serde(default)]
+    pub fade_after_secs: Option<i32>,
+    /// Who chose the current fade setting.
+    #[serde(default)]
+    pub fade_set_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -500,6 +525,50 @@ pub enum ClientEvent {
     },
     /// Sent while composing; the server forwards it to the other members.
     Typing { conversation_id: i64 },
+    /// Ring the other person in a direct chat. `call_id` is chosen by the
+    /// caller (random, 8 to 64 letters, digits or dashes); `sdp` is the offer.
+    CallStart {
+        call_id: String,
+        conversation_id: i64,
+        sdp: String,
+    },
+    /// Pick up a ringing call with this answer.
+    CallAnswer { call_id: String, sdp: String },
+    /// A network route for the other side to try (an ICE candidate, as JSON).
+    CallIce { call_id: String, candidate: String },
+    /// Hang up, cancel, or decline.
+    CallEnd { call_id: String },
+}
+
+/// Why a call ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallEndReason {
+    HungUp,
+    Declined,
+    /// Nobody picked up in time.
+    Missed,
+    /// They are already in another call.
+    Busy,
+    /// You picked up on another device.
+    AnsweredElsewhere,
+    ConnectionLost,
+}
+
+/// Servers the browser may use to connect a call; the field names match the
+/// browser's RTCIceServer, so the list can be handed over as is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IceServer {
+    pub urls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IceServers {
+    pub ice_servers: Vec<IceServer>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -553,5 +622,34 @@ pub enum ServerEvent {
     Presence {
         username: String,
         presence: Option<Presence>,
+    },
+    /// These messages faded and are gone for good; remove them.
+    MessagesFaded {
+        conversation_id: i64,
+        ids: Vec<i64>,
+    },
+    /// `from` is calling you; answer with `CallAnswer` or `CallEnd`.
+    CallIncoming {
+        call_id: String,
+        conversation_id: i64,
+        from: String,
+        sdp: String,
+    },
+    /// Your call reached the server and is ringing on their side.
+    CallRinging {
+        call_id: String,
+    },
+    /// They picked up; `sdp` is their answer.
+    CallAccepted {
+        call_id: String,
+        sdp: String,
+    },
+    CallIce {
+        call_id: String,
+        candidate: String,
+    },
+    CallEnded {
+        call_id: String,
+        reason: CallEndReason,
     },
 }

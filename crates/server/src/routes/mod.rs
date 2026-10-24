@@ -82,6 +82,8 @@ pub fn router(state: AppState) -> Router {
             get(messages::history).post(messages::send),
         )
         .route("/api/conversations/{id}/read", post(messages::read))
+        .route("/api/conversations/{id}/fade", put(messages::set_fade))
+        .route("/api/conversations/{id}/kept", get(messages::kept))
         .route(
             "/api/conversations/{id}/attachments",
             // Room for the largest file plus request overhead.
@@ -102,6 +104,10 @@ pub fn router(state: AppState) -> Router {
             put(push::subscribe).delete(push::unsubscribe),
         )
         .route(
+            "/api/message/{id}/keep",
+            put(messages::keep).delete(messages::unkeep),
+        )
+        .route(
             "/api/message/{id}/reaction",
             put(messages::react).delete(messages::unreact),
         )
@@ -114,6 +120,7 @@ pub fn router(state: AppState) -> Router {
             post(reports::unsuspend),
         )
         .route("/api/ws-ticket", post(ws::ticket))
+        .route("/api/calls/ice", get(ws::ice_servers))
         .route("/ws", get(ws::handler))
         .fallback(web::serve)
         .with_state(state)
