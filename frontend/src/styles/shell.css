@@ -201,7 +201,7 @@
   display: flex;
   justify-content: space-between;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--ink);
+  border-bottom: 1px solid var(--edge);
   margin-bottom: 2px;
 }
 .section-count {
@@ -299,7 +299,7 @@ button.contact-name:hover {
     display: flex;
     align-items: center;
     padding: 14px 20px 12px;
-    border-bottom: var(--line) solid var(--ink);
+    border-bottom: var(--line) solid var(--edge);
     background: var(--paper);
   }
   .brand-bar .wordmark-text {
@@ -365,7 +365,7 @@ button.contact-name:hover {
   flex: none;
   max-height: 58%;
   overflow-y: auto;
-  border-top: var(--line) solid var(--ink);
+  border-top: var(--line) solid var(--edge);
   background: var(--paper-2);
 }
 .search-title {
@@ -443,7 +443,7 @@ mark {
 }
 .settings-list {
   display: grid;
-  border-top: 1px solid var(--ink);
+  border-top: 1px solid var(--edge);
   margin-bottom: 22px;
 }
 .settings-row {
@@ -516,7 +516,7 @@ mark {
   max-width: calc(100vw - 32px);
   padding: 8px 8px 8px 14px;
   background: var(--card);
-  border: var(--line) solid var(--ink);
+  border: var(--line) solid var(--edge);
   border-left: 4px solid var(--signal);
   border-radius: var(--radius);
   box-shadow: var(--hard-shadow);

@@ -91,11 +91,41 @@ function statusLine(presence: Presence | null): ReactNode {
   );
 }
 
-function typingLine(names: string[], group: boolean): string {
-  if (!group) return "typing...";
-  if (names.length === 1) return `${names[0]} is typing...`;
-  if (names.length === 2) return `${names[0]} and ${names[1]} are typing...`;
-  return "Several people are typing...";
+/** Three dots that hop, for someone typing. */
+const Dots = () => (
+  <span className="dots" aria-hidden="true">
+    <i />
+    <i />
+    <i />
+  </span>
+);
+
+function typingLine(names: string[], group: boolean): ReactNode {
+  const who = !group
+    ? "typing"
+    : names.length === 1
+      ? `${names[0]} is typing`
+      : names.length === 2
+        ? `${names[0]} and ${names[1]} are typing`
+        : "Several people are typing";
+  return (
+    <>
+      {who}
+      <Dots />
+    </>
+  );
+}
+
+/** Only emoji, one to three of them (no text): drawn large. 0 when not. */
+function emojiCount(text: string): number {
+  const trimmed = text.trim();
+  if (typeof Intl.Segmenter !== "function") return 0;
+  if (!trimmed || trimmed.length > 40 || /[\p{L}\p{N}]/u.test(trimmed)) return 0;
+  const parts = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed)]
+    .map((p) => p.segment)
+    .filter((p) => p.trim());
+  const emoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+  return parts.length <= 3 && parts.every((p) => emoji.test(p)) ? parts.length : 0;
 }
 
 export function ChatView({ id }: { id: number }) {
@@ -306,7 +336,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           </button>
         </p>
       ) : null}
-      <MessageList convo={convo} canWrite={canWrite} onDraft={setDraft} onReport={setReporting} />
+      <MessageList convo={convo} canWrite={canWrite} typers={typers} onDraft={setDraft} onReport={setReporting} />
       {canWrite ? (
         <Composer
           convo={convo}
@@ -377,11 +407,13 @@ function PinnedBar({ convo, canWrite }: { convo: Conversation; canWrite: boolean
 function MessageList({
   convo,
   canWrite,
+  typers,
   onDraft,
   onReport,
 }: {
   convo: Conversation;
   canWrite: boolean;
+  typers: string[];
   onDraft: (draft: Draft) => void;
   onReport: (target: ReportTarget) => void;
 }) {
@@ -395,6 +427,11 @@ function MessageList({
   const group = convo.kind === "group";
   const title = convoTitle(convo, me);
   const members = convo.members.map((m) => m.username);
+  // Messages newer than the ones on screen when the chat opened get to animate in.
+  const lastAtOpen = useRef<number | null>(null);
+  if (lastAtOpen.current === null && chat.loaded) {
+    lastAtOpen.current = chat.messages[chat.messages.length - 1]?.id ?? 0;
+  }
 
   // Keep the view where the reader expects it: at the bottom for new messages,
   // and anchored in place when older ones are added above.
@@ -420,6 +457,13 @@ function MessageList({
       nearBottom: el.scrollHeight - el.scrollTop - el.clientHeight < 120,
     };
   }, [chat.messages, id, me]);
+
+  // Someone starts typing while I am at the bottom: keep the dots in view.
+  const typing = typers.length > 0;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && typing && snapshot.current.nearBottom) el.scrollTop = el.scrollHeight;
+  }, [typing]);
 
   function onScroll() {
     const el = box.current;
@@ -495,6 +539,7 @@ function MessageList({
                 showName={group && !joined && m.from !== me}
                 members={members}
                 mentionsMe={group && m.from !== me && mentionsMe(m.body, me)}
+                isNew={lastAtOpen.current !== null && m.id > lastAtOpen.current}
                 selected={selected === m.id}
                 canWrite={canWrite}
                 receipt={r}
@@ -518,6 +563,14 @@ function MessageList({
           })}
         </div>
       ))}
+      {typers.length > 0 && (
+        <div className="msg typing-bubble" aria-hidden="true">
+          <div className="bubble">
+            {group && <span className="typing-who">{typers.length === 1 ? typers[0] : `${typers.length} people`}</span>}
+            <Dots />
+          </div>
+        </div>
+      )}
       {viewing && <Lightbox file={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
@@ -542,6 +595,7 @@ function Bubble({
   showName,
   members,
   mentionsMe: mentioned,
+  isNew,
   selected,
   canWrite,
   receipt,
@@ -558,6 +612,7 @@ function Bubble({
   showName: boolean;
   members: string[];
   mentionsMe: boolean;
+  isNew: boolean;
   selected: boolean;
   canWrite: boolean;
   receipt: string | null;
@@ -586,15 +641,70 @@ function Bubble({
     .filter(Boolean)
     .join("\n");
   const [tray, setTray] = useState(false);
+  const emoji =
+    !message.deleted && !message.poll && !message.attachments.length && !quote ? emojiCount(message.body) : 0;
+
+  // What changed since the last render gets a small animation: a reaction that
+  // grew, a fresh Keep or pin. Nothing animates when the chat first opens.
+  const before = useRef({ reactions: message.reactions, kept: !!message.kept, pinned: !!message.pinned });
+  const grew = new Set(
+    message.reactions
+      .filter((r) => r.users.length > (before.current.reactions.find((b) => b.emoji === r.emoji)?.users.length ?? 0))
+      .map((r) => r.emoji),
+  );
+  const freshKept = !!message.kept && !before.current.kept;
+  const freshPin = !!message.pinned && !before.current.pinned;
+  useEffect(() => {
+    before.current = { reactions: message.reactions, kept: !!message.kept, pinned: !!message.pinned };
+  });
+
+  // Double tap (or double click) loves a message; doing it again keeps the love.
+  const [burst, setBurst] = useState(0);
+  const lastTap = useRef(0);
+  const lastLove = useRef(0);
+  function love() {
+    if (!canWrite || message.deleted) return;
+    // A phone's double tap also arrives as a double click; love once.
+    const now = Date.now();
+    if (now - lastLove.current < 700) return;
+    lastLove.current = now;
+    window.getSelection()?.removeAllRanges();
+    setBurst((n) => n + 1);
+    const already = message.reactions.some((r) => r.emoji === "❤️" && me !== undefined && r.users.includes(me));
+    if (!already) void react(message.id, "❤️");
+  }
+  function onTouchEnd() {
+    const now = Date.now();
+    if (now - lastTap.current < 320) {
+      lastTap.current = 0;
+      love();
+    } else {
+      lastTap.current = now;
+    }
+  }
 
   return (
     <div
       id={`msg-${message.id}`}
-      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll ? " has-poll" : ""}`}
+      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll ? " has-poll" : ""}${isNew ? " is-new" : ""}${emoji ? ` is-emoji${emoji > 1 ? " is-few" : ""}` : ""}`}
     >
       {showName && <p className="msg-sender">{message.from}</p>}
       <div className="msg-body">
-        <div className="bubble" title={hover} onClick={onSelect}>
+        <div
+          className="bubble"
+          title={hover}
+          onClick={onSelect}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            love();
+          }}
+          onTouchEnd={onTouchEnd}
+        >
+          {burst > 0 && (
+            <span key={burst} className="heart-burst" aria-hidden="true" onAnimationEnd={() => setBurst(0)}>
+              ❤️
+            </span>
+          )}
           {quote && (
             <button
               className="quote"
@@ -620,8 +730,8 @@ function Bubble({
             )
           )}
           <span className="bubble-time">
-            {message.pinned && <span className="pin-mark" aria-label="Pinned" />}
-            {message.kept && <span className="kept-mark" aria-label="Kept" />}
+            {message.pinned && <span className={`pin-mark${freshPin ? " is-fresh" : ""}`} aria-label="Pinned" />}
+            {message.kept && <span className={`kept-mark${freshKept ? " is-fresh" : ""}`} aria-label="Kept" />}
             {fadeSoon && <span className="fade-hint">{fadesIn(fadeSoon)} </span>}
             {message.edited_at && !message.deleted ? "edited " : ""}
             {clock(message.sent_at)}
@@ -692,7 +802,7 @@ function Bubble({
             return (
               <button
                 key={r.emoji}
-                className={`reaction${minePick ? " is-mine" : ""}`}
+                className={`reaction${minePick ? " is-mine" : ""}${grew.has(r.emoji) ? " is-pop" : ""}`}
                 title={r.users.join(", ")}
                 disabled={!canWrite}
                 onClick={() => void react(message.id, r.emoji)}
