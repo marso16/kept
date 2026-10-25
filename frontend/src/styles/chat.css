@@ -1817,3 +1817,34 @@
     animation: none;
   }
 }
+
+/* ---------- share to Kept (Android) ---------- */
+.share-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: min(86dvh, 720px);
+}
+.share-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+.share-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 4px;
+  text-align: left;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.share-row:hover,
+.share-row:focus-visible {
+  background: var(--paper-2);
+}
+.share-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

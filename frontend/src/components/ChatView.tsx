@@ -795,6 +795,23 @@ function Composer({
     }
   }, [text]);
 
+  // Something shared from another app, for this chat: into the box, ready to send.
+  const share = useStore((s) => s.share);
+  useEffect(() => {
+    if (!share || share.conversationId !== convo.id) return;
+    setState({ share: null });
+    if (share.files.length) addFiles(share.files);
+    if (share.text.trim()) updateText(text.trim() ? `${text}\n${share.text}` : share.text);
+    if (share.skipped) {
+      toast(
+        share.skipped === 1
+          ? "One item could not be shared (too large, or unreadable)."
+          : `${share.skipped} items could not be shared (too large, unreadable, or more than 10).`,
+      );
+    }
+    area.current?.focus();
+  }, [share]);
+
   // The attach menu closes on any click outside it.
   useEffect(() => {
     if (!attachMenu) return;

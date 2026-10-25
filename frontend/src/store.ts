@@ -39,6 +39,17 @@ export interface State {
   groupCalls: Record<number, GroupCallInfo>;
   /** Unsent text per conversation, kept on this device. */
   drafts: Record<number, string>;
+  /** Shared from another app (Android): waiting for a chat, then for that chat's composer. */
+  share: IncomingShare | null;
+}
+
+export interface IncomingShare {
+  text: string;
+  files: File[];
+  /** Items that could not be taken (too large, unreadable, or too many). */
+  skipped: number;
+  /** The chat it goes to; null while the person is choosing. */
+  conversationId: number | null;
 }
 
 export interface GroupCallInfo {
@@ -83,6 +94,7 @@ export function initialState(): State {
     scheduled: {},
     groupCalls: {},
     drafts: {},
+    share: null,
     pendingInvite: invite ? decodeURIComponent(invite[1]) : null,
   };
 }

@@ -12,8 +12,10 @@ import "./styles/shell.css";
 import "./styles/chat.css";
 import { App } from "./App";
 import { setUpPlatform } from "./platform";
+import { startShare } from "./share";
 
 setUpPlatform();
+startShare();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

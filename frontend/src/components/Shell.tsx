@@ -3,6 +3,7 @@ import { type Panel, setState, useStore } from "../store";
 import { CallBar } from "./CallBar";
 import { GroupCallView } from "./GroupCallView";
 import { UpdateBanner } from "./UpdateBanner";
+import { ShareDialog } from "./ShareDialog";
 import { ChatsPanel } from "./ChatsPanel";
 import { ChatView } from "./ChatView";
 import { ContactsPanel } from "./ContactsPanel";
@@ -74,6 +75,7 @@ export function Shell() {
       <main className="main">{current ? <ChatView key={current} id={current} /> : <Empty />}</main>
       <CallBar />
       <GroupCallView />
+      <ShareDialog />
     </div>
   );
 }
