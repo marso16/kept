@@ -43,7 +43,7 @@ import { ConfirmButton } from "./ConfirmButton";
 import { GroupInfoDialog } from "./GroupDialogs";
 import { KeptDialog } from "./KeptDialog";
 import { ReportDialog, type ReportTarget } from "./ReportDialog";
-import { AttachIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, PhoneIcon, SendIcon } from "./Icons";
+import { AttachIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, PhoneIcon, SendIcon, VideoIcon } from "./Icons";
 import { startCall, useCall } from "../calls";
 
 const MAX_CHARS = 4000;
@@ -162,6 +162,17 @@ function ChatScreen({ convo }: { convo: Conversation }) {
             title={call ? "You are in a call" : `Voice call ${peer}`}
           >
             <PhoneIcon />
+          </button>
+        )}
+        {peer && contact && (
+          <button
+            className="icon-btn head-call"
+            onClick={() => void startCall(convo.id, peer, true)}
+            disabled={!!call || !online}
+            aria-label={`Video call ${peer}`}
+            title={call ? "You are in a call" : `Video call ${peer}`}
+          >
+            <VideoIcon />
           </button>
         )}
         {/* Inline on wide screens; behind the "more" button on small ones. */}

@@ -227,7 +227,7 @@ export type ServerEvent =
   | { type: "conversation_removed"; id: number }
   | { type: "presence"; username: string; presence: Presence | null }
   | { type: "messages_faded"; conversation_id: number; ids: number[] }
-  | { type: "call_incoming"; call_id: string; conversation_id: number; from: string; sdp: string }
+  | { type: "call_incoming"; call_id: string; conversation_id: number; from: string; sdp: string; video?: boolean }
   | { type: "call_ringing"; call_id: string }
   | { type: "call_accepted"; call_id: string; sdp: string }
   | { type: "call_ice"; call_id: string; candidate: string }

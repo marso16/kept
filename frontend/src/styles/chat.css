@@ -1085,3 +1085,112 @@
     animation: none;
   }
 }
+
+/* ---------- video calls ---------- */
+.call-voice-only {
+  margin-top: 12px;
+  font-size: 13px;
+}
+/* Always dark, whatever the theme: video reads best on black. */
+.call-stage {
+  --stage: #121210;
+  --stage-ink: #f2eee3;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--stage);
+  color: var(--stage-ink);
+  overflow: hidden;
+}
+.stage-remote {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--stage);
+}
+.stage-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  font: 13px/1.4 var(--mono);
+  color: color-mix(in srgb, var(--stage-ink) 70%, transparent);
+}
+.stage-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--stage) 70%, transparent);
+}
+.stage-who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.call-stage .call-status {
+  color: color-mix(in srgb, var(--stage-ink) 70%, transparent);
+}
+.call-stage .icon-btn {
+  color: var(--stage-ink);
+  border-color: color-mix(in srgb, var(--stage-ink) 40%, transparent);
+}
+.call-stage .icon-btn:hover {
+  border-color: var(--stage-ink);
+}
+.call-stage .call-mute.is-on {
+  background: var(--stage-ink);
+  color: var(--stage);
+}
+.stage-self {
+  position: absolute;
+  right: 16px;
+  bottom: 88px;
+  width: min(220px, 28vw);
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #000;
+  border: 2px solid var(--stage-ink);
+  border-radius: var(--radius);
+  box-shadow: 4px 4px 0 #000;
+}
+/* The front camera shows you as a mirror would, like every video app. */
+.stage-self.is-mirrored {
+  transform: scaleX(-1);
+}
+.stage-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  padding: 8px;
+  background: color-mix(in srgb, var(--stage) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--stage-ink) 25%, transparent);
+  border-radius: var(--radius);
+}
+.stage-controls .icon-btn,
+.stage-controls .call-hangup {
+  width: 48px;
+  height: 44px;
+}
+@media (max-width: 760px) {
+  .stage-remote {
+    object-fit: cover;
+  }
+  .stage-self {
+    width: 96px;
+    aspect-ratio: 3 / 4;
+    top: 72px;
+    bottom: auto;
+  }
+}

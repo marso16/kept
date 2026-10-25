@@ -115,7 +115,8 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
                 call_id,
                 conversation_id,
                 sdp,
-            }) => calls::start(&state, &user, &call_id, conversation_id, &sdp)
+                video,
+            }) => calls::start(&state, &user, &call_id, conversation_id, &sdp, video)
                 .await
                 .err(),
             Ok(ClientEvent::CallAnswer { call_id, sdp }) => {

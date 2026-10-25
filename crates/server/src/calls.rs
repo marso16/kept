@@ -112,6 +112,7 @@ struct Call {
     caller_name: String,
     callee: i64,
     offer: String,
+    video: bool,
     answered: bool,
 }
 
@@ -126,12 +127,22 @@ impl Call {
         }
     }
 
+    /// "voice call" or "video call", for notifications.
+    fn kind(&self) -> &'static str {
+        if self.video {
+            "video call"
+        } else {
+            "voice call"
+        }
+    }
+
     fn incoming(&self, call_id: &str) -> ServerEvent {
         ServerEvent::CallIncoming {
             call_id: call_id.to_owned(),
             conversation_id: self.conversation_id,
             from: self.caller_name.clone(),
             sdp: self.offer.clone(),
+            video: self.video,
         }
     }
 }
@@ -185,6 +196,7 @@ pub async fn start(
     call_id: &str,
     conversation_id: i64,
     sdp: &str,
+    video: bool,
 ) -> Result<(), AppError> {
     if !valid_call_id(call_id) {
         return Err(AppError::BadRequest("invalid call id".into()));
@@ -232,6 +244,7 @@ pub async fn start(
                 caller_name: me.username.clone(),
                 callee,
                 offer: sdp.to_owned(),
+                video,
                 answered: false,
             },
         );
@@ -253,7 +266,12 @@ pub async fn start(
         ring,
         Notification {
             title: me.username.clone(),
-            body: "Incoming voice call".into(),
+            body: if video {
+                "Incoming video call"
+            } else {
+                "Incoming voice call"
+            }
+            .into(),
             tag: format!("call-{call_id}"),
             url: format!("/?c={conversation_id}"),
         },
@@ -282,7 +300,7 @@ pub async fn start(
                 vec![call.callee],
                 Notification {
                     title: call.caller_name.clone(),
-                    body: "Missed voice call".into(),
+                    body: format!("Missed {}", call.kind()),
                     tag: format!("call-{call_id}"),
                     url: format!("/?c={}", call.conversation_id),
                 },

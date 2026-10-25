@@ -67,18 +67,19 @@ export function PrivacyPage() {
           </div>
 
           <div>
-            <h2>Voice calls</h2>
+            <h2>Voice and video calls</h2>
             <ul>
               <li>
-                Calls go straight between the two devices, encrypted by the browser. They are never recorded or stored,
-                and no call history is kept.
+                Calls go straight between the two devices, encrypted by the browser. Sound and video are never recorded
+                or stored, and no call history is kept.
               </li>
+              <li>Your camera is used only while you have it on in a call, and you can turn it off at any moment.</li>
               <li>
                 To find a route between you, your browser asks a STUN server for its public address. Unless this server
                 runs its own, that is Google's public STUN server, which sees your IP address but nothing of the call.
               </li>
               <li>
-                When no direct route exists, audio passes through this server's relay, still encrypted, so the relay
+                When no direct route exists, the call passes through this server's relay, still encrypted, so the relay
                 cannot listen.
               </li>
             </ul>

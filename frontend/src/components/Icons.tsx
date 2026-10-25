@@ -101,3 +101,28 @@ export const MicOffIcon = () => (
     <path d="M9 3h6v10H9zM5 11v2a7 7 0 0 0 14 0v-2M12 20v2M3 3l18 18" />
   </Icon>
 );
+export const VideoIcon = () => (
+  <Icon>
+    <path d="M3 6h12v12H3zM15 10l6-3v10l-6-3" />
+  </Icon>
+);
+export const VideoOffIcon = () => (
+  <Icon>
+    <path d="M3 6h12v12H3zM15 10l6-3v10l-6-3M2 2l20 20" />
+  </Icon>
+);
+export const FlipIcon = () => (
+  <Icon>
+    <path d="M4 8h14l-3-3M20 16H6l3 3" />
+  </Icon>
+);
+export const MinimizeIcon = () => (
+  <Icon>
+    <path d="M4 14h6v6M20 10h-6V4M10 14l-7 7M14 10l7-7" />
+  </Icon>
+);
+export const ExpandIcon = () => (
+  <Icon>
+    <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+  </Icon>
+);

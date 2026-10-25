@@ -527,10 +527,14 @@ pub enum ClientEvent {
     Typing { conversation_id: i64 },
     /// Ring the other person in a direct chat. `call_id` is chosen by the
     /// caller (random, 8 to 64 letters, digits or dashes); `sdp` is the offer.
+    /// `video` says the caller starts with the camera on; either side can
+    /// still turn theirs on or off during any call.
     CallStart {
         call_id: String,
         conversation_id: i64,
         sdp: String,
+        #[serde(default)]
+        video: bool,
     },
     /// Pick up a ringing call with this answer.
     CallAnswer { call_id: String, sdp: String },
@@ -634,6 +638,8 @@ pub enum ServerEvent {
         conversation_id: i64,
         from: String,
         sdp: String,
+        #[serde(default)]
+        video: bool,
     },
     /// Your call reached the server and is ringing on their side.
     CallRinging {

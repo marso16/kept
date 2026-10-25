@@ -1,6 +1,11 @@
-// Voice calls with WebRTC. The server passes the setup messages (offer,
-// answer, network candidates) over the live connection; the audio itself
-// goes straight between the two browsers. One call at a time.
+// Voice and video calls with WebRTC. The server passes the setup messages
+// (offer, answer, network candidates) over the live connection; audio and
+// video go straight between the two browsers. One call at a time.
+//
+// Every call carries a video slot from the start, so either side can turn
+// the camera on or off at any moment by swapping the track in that slot,
+// without setting the call up again. A small data channel tells the other
+// side whether the camera is on.
 
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
@@ -20,7 +25,34 @@ export interface CallState {
   muted: boolean;
   /** When audio started flowing, for the timer. */
   startedAt: number | null;
+  /** The caller started with the camera on (for the incoming card). */
+  video: boolean;
+  /** My camera is on; `preview` shows it. */
+  camera: boolean;
+  preview: MediaStream | null;
+  /** Which camera, on phones. */
+  facing: "user" | "environment";
+  /** More than one camera, so flipping makes sense. */
+  canFlip: boolean;
+  /** Their camera is on; `remoteVideo` shows it. */
+  remoteCamera: boolean;
+  remoteVideo: MediaStream | null;
+  /** Video fills the screen (otherwise the small call bar shows). */
+  expanded: boolean;
 }
+
+const FRESH = {
+  ringing: false,
+  muted: false,
+  startedAt: null,
+  camera: false,
+  preview: null,
+  facing: "user",
+  canFlip: false,
+  remoteCamera: false,
+  remoteVideo: null,
+  expanded: false,
+} as const;
 
 let call: CallState | null = null;
 const listeners = new Set<() => void>();
@@ -34,7 +66,11 @@ function setCall(next: CallState | null) {
 }
 
 function patch(change: Partial<CallState>) {
-  if (call) setCall({ ...call, ...change });
+  if (!call) return;
+  const next = { ...call, ...change };
+  // A camera coming on brings the video to the front.
+  if ((next.camera && !call.camera) || (next.remoteCamera && !call.remoteCamera)) next.expanded = true;
+  setCall(next);
 }
 
 export function useCall(): CallState | null {
@@ -62,6 +98,10 @@ export function connectCalls(sender: (event: object) => boolean, toast: (text: s
 
 let pc: RTCPeerConnection | null = null;
 let local: MediaStream | null = null;
+let cameraTrack: MediaStreamTrack | null = null;
+/** Where the camera goes; null when the other side cannot receive video. */
+let videoSender: RTCRtpSender | null = null;
+let channel: RTCDataChannel | null = null;
 /** The offer of a ringing incoming call. */
 let offer: string | null = null;
 /** Candidates that arrive before the other side's description is set. */
@@ -87,12 +127,49 @@ async function microphone(): Promise<MediaStream> {
   });
 }
 
-async function makePeer(id: string): Promise<RTCPeerConnection> {
+function cameraError(e: unknown): string {
+  const name = e instanceof DOMException ? e.name : "";
+  if (name === "NotAllowedError") {
+    return e instanceof DOMException && /system/i.test(e.message)
+      ? "Your device is blocking the camera for this browser. Allow it in the system's privacy settings, then restart the browser."
+      : "Camera access is blocked for this site. Click the icon left of the address, set Camera to Allow, then try again.";
+  }
+  if (name === "NotFoundError") return "No camera was found.";
+  if (name === "NotReadableError") return "The camera is in use by another app.";
+  return e instanceof Error ? e.message : "Could not start the camera.";
+}
+
+/** Tells the other side whether my camera is on. */
+function sendState() {
+  if (channel?.readyState === "open") channel.send(JSON.stringify({ camera: !!call?.camera }));
+}
+
+/**
+ * `caller`: the caller opens the video slot in its offer; the answerer
+ * claims the offered one after reading the offer (see claimVideo).
+ */
+async function makePeer(id: string, caller: boolean): Promise<RTCPeerConnection> {
   const peer = new RTCPeerConnection({ iceServers: await iceServers() });
+  // Same id on both sides, so neither has to announce it.
+  channel = peer.createDataChannel("state", { negotiated: true, id: 0 });
+  channel.onopen = sendState;
+  channel.onmessage = (e) => {
+    if (call?.id !== id) return;
+    try {
+      const state = JSON.parse(String(e.data)) as { camera?: unknown };
+      patch({ remoteCamera: state.camera === true });
+    } catch {
+      // Not ours; ignore.
+    }
+  };
   peer.onicecandidate = (e) => {
     if (e.candidate) send({ type: "call_ice", call_id: id, candidate: JSON.stringify(e.candidate.toJSON()) });
   };
   peer.ontrack = (e) => {
+    if (e.track.kind === "video") {
+      if (call?.id === id) patch({ remoteVideo: new MediaStream([e.track]) });
+      return;
+    }
     if (remote) {
       remote.srcObject = e.streams[0] ?? new MediaStream([e.track]);
       void remote.play().catch(() => {});
@@ -113,7 +190,51 @@ async function makePeer(id: string): Promise<RTCPeerConnection> {
     }
   };
   local?.getTracks().forEach((track) => peer.addTrack(track, local!));
+  if (caller) videoSender = peer.addTransceiver("video", { direction: "sendrecv" }).sender;
   return peer;
+}
+
+/** After reading the offer: send video back in the slot the caller opened. */
+function claimVideo() {
+  const slot = pc?.getTransceivers().find((t) => t.receiver.track.kind === "video");
+  if (!slot) return;
+  slot.direction = "sendrecv";
+  videoSender = slot.sender;
+}
+
+async function openCamera(facing: CallState["facing"]): Promise<MediaStreamTrack> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  const track = stream.getVideoTracks()[0];
+  // Unplugged, or permission taken back.
+  track.onended = () => {
+    if (cameraTrack === track) void cameraOff();
+  };
+  return track;
+}
+
+async function cameraOn(): Promise<void> {
+  if (!call || !videoSender || cameraTrack) return;
+  const id = call.id;
+  const track = await openCamera(call.facing);
+  if (current()?.id !== id || !videoSender) {
+    track.stop(); // the call ended meanwhile
+    return;
+  }
+  cameraTrack = track;
+  await videoSender.replaceTrack(track);
+  const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+  patch({ camera: true, preview: new MediaStream([track]), canFlip: cameras.length > 1 });
+  sendState();
+}
+
+async function cameraOff() {
+  cameraTrack?.stop();
+  cameraTrack = null;
+  await videoSender?.replaceTrack(null).catch(() => {});
+  patch({ camera: false, preview: null });
+  sendState();
 }
 
 async function flushQueued() {
@@ -129,6 +250,10 @@ function cleanup() {
   pc = null;
   local?.getTracks().forEach((t) => t.stop());
   local = null;
+  cameraTrack?.stop();
+  cameraTrack = null;
+  videoSender = null;
+  channel = null;
   offer = null;
   queued = [];
   if (remote) remote.srcObject = null;
@@ -137,7 +262,7 @@ function cleanup() {
 
 // ---------- actions ----------
 
-export async function startCall(conversationId: number, peer: string) {
+export async function startCall(conversationId: number, peer: string, video = false) {
   if (call) {
     notify("You are already in a call.");
     return;
@@ -149,17 +274,27 @@ export async function startCall(conversationId: number, peer: string) {
     peer,
     direction: "out",
     phase: "outgoing",
-    ringing: false,
-    muted: false,
-    startedAt: null,
+    ...FRESH,
+    video,
   });
   try {
     local = await microphone();
     if (current()?.id !== id) return cleanup(); // cancelled while asking for the mic
-    pc = await makePeer(id);
+    pc = await makePeer(id, true);
+    if (video) {
+      // Without a camera it is still a call; it just starts as voice.
+      await cameraOn().catch((e) => notify(cameraError(e)));
+    }
     const description = await pc.createOffer();
     await pc.setLocalDescription(description);
-    if (!send({ type: "call_start", call_id: id, conversation_id: conversationId, sdp: description.sdp })) {
+    const start = {
+      type: "call_start",
+      call_id: id,
+      conversation_id: conversationId,
+      sdp: description.sdp,
+      video: !!current()?.camera,
+    };
+    if (!send(start)) {
       throw new Error("You are offline. Try again once Kept reconnects.");
     }
     startTone("ringback");
@@ -169,7 +304,8 @@ export async function startCall(conversationId: number, peer: string) {
   }
 }
 
-export async function acceptCall() {
+/** `video`: answer with the camera on. */
+export async function acceptCall(video = false) {
   if (!call || call.phase !== "incoming" || !offer) return;
   const id = call.id;
   stopTone();
@@ -177,8 +313,10 @@ export async function acceptCall() {
   try {
     local = await microphone();
     if (current()?.id !== id || !offer) return cleanup(); // they hung up while we asked for the mic
-    pc = await makePeer(id);
+    pc = await makePeer(id, false);
     await pc.setRemoteDescription({ type: "offer", sdp: offer });
+    claimVideo();
+    if (video) await cameraOn().catch((e) => notify(cameraError(e)));
     await flushQueued();
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
@@ -204,6 +342,37 @@ export function toggleMute() {
   patch({ muted });
 }
 
+export async function toggleCamera() {
+  if (!call) return;
+  try {
+    if (call.camera) await cameraOff();
+    else await cameraOn();
+  } catch (e) {
+    notify(cameraError(e));
+  }
+}
+
+/** Front camera to back, and back. */
+export async function flipCamera() {
+  if (!call?.camera || !videoSender) return;
+  const facing = call.facing === "user" ? "environment" : "user";
+  try {
+    // Phones often cannot open two cameras at once, so the old one goes first.
+    cameraTrack?.stop();
+    const track = await openCamera(facing);
+    cameraTrack = track;
+    await videoSender.replaceTrack(track);
+    patch({ facing, preview: new MediaStream([track]) });
+  } catch (e) {
+    notify(cameraError(e));
+    await cameraOff();
+  }
+}
+
+export function setExpanded(expanded: boolean) {
+  patch({ expanded });
+}
+
 // ---------- events from the server ----------
 
 const ENDED_TEXT: Record<CallEndReason, (peer: string, out: boolean) => string | null> = {
@@ -227,9 +396,8 @@ export function onCallEvent(event: ServerEvent) {
         peer: event.from,
         direction: "in",
         phase: "incoming",
-        ringing: false,
-        muted: false,
-        startedAt: null,
+        ...FRESH,
+        video: !!event.video,
       });
       startTone("ring");
       return;
