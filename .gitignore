@@ -6,10 +6,7 @@ deploy
 *.md
 Makefile
 Cargo.lock
-app.logandroid/.gradle/
-android/build/
-android/app/build/
-android/local.properties
+app.log
 downloads/
 mobile/android/app/build/
 mobile/android/.gradle/
