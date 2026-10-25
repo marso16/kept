@@ -1,13 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { copy, errorText, newHandle, setPresenceVisible, setReceiptsVisible, signOut, toast } from "../actions";
+import {
+  copy,
+  errorText,
+  newHandle,
+  setMyAvatar,
+  setPresenceVisible,
+  setReceiptsVisible,
+  signOut,
+  toast,
+} from "../actions";
 import { type PushStatus, disablePush, enablePush, pushStatus } from "../push";
 import { useStore } from "../store";
 import { AccountCard } from "./AccountCard";
 import { CalmCard } from "./CalmCard";
 import { Avatar } from "./Avatar";
+import { PictureButtons } from "./PictureButtons";
 import { ConfirmButton } from "./ConfirmButton";
 import { BackIcon } from "./Icons";
 import { InviteCard } from "./InviteCard";
+import { useBackClose } from "../back";
+import { ANDROID_APK, offerAndroidApp } from "../android";
 
 type Section = "sharing" | "notifications" | "calm" | "privacy" | "account";
 
@@ -23,6 +35,7 @@ const SECTIONS: { id: Section; title: string; eyebrow: string }[] = [
 export function ProfilePanel() {
   const [section, setSection] = useState<Section | null>(null);
   const open = SECTIONS.find((s) => s.id === section);
+  useBackClose(() => setSection(null), section !== null);
 
   // A new page starts at the top, not where the last one was scrolled to.
   // Braces matter: newer browsers return a Promise from scrollTo, and an effect
@@ -90,6 +103,14 @@ export function ProfilePanel() {
             How Kept handles your data
           </a>
         </p>
+        {offerAndroidApp() && (
+          <p className="trust-note">
+            <a href={ANDROID_APK} download>
+              Get the Android app
+            </a>{" "}
+            (install it from the download, then allow it once)
+          </p>
+        )}
       </div>
     </>
   );
@@ -101,10 +122,11 @@ function Me() {
   const username = useStore((s) => s.session?.username ?? "");
   return (
     <div className="me">
-      <Avatar name={username} size={48} />
+      <Avatar name={username} size={56} />
       <div className="me-text">
         <p className="me-name">{username}</p>
         <p className="me-handle mono">{profile?.handle ?? "..."}</p>
+        {profile && <PictureButtons hasPicture={!!profile.avatar} onPick={setMyAvatar} />}
       </div>
       <button className="btn btn-small" disabled={!profile} onClick={() => profile && copy(profile.handle, "Handle")}>
         Copy

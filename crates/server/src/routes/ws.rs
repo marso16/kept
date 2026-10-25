@@ -12,7 +12,7 @@ use crate::auth::{AuthUser, bearer_token};
 use crate::db::User;
 use crate::error::AppError;
 use crate::presence;
-use crate::{calls, chat};
+use crate::{calls, chat, groupcalls};
 
 #[derive(Deserialize)]
 struct WsQuery {
@@ -76,6 +76,9 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
     for event in calls::ringing_for(&state, user.id) {
         let _ = tx.send(event);
     }
+    for event in groupcalls::current_for(&state, user.id).await {
+        let _ = tx.send(event);
+    }
 
     let writer = tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
@@ -119,6 +122,35 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
             }) => calls::start(&state, &user, &call_id, conversation_id, &sdp, video)
                 .await
                 .err(),
+            Ok(ClientEvent::GroupCallJoin {
+                conversation_id,
+                device,
+            }) => groupcalls::join(&state, &user, conn_id, conversation_id, &device)
+                .await
+                .err(),
+            Ok(ClientEvent::GroupCallLeave {
+                conversation_id,
+                device,
+            }) => {
+                groupcalls::leave(&state, &user, conversation_id, &device).await;
+                None
+            }
+            Ok(ClientEvent::GroupCallSignal {
+                conversation_id,
+                device,
+                to,
+                to_device,
+                signal,
+            }) => groupcalls::signal(
+                &state,
+                &user,
+                conversation_id,
+                &device,
+                &to,
+                &to_device,
+                &signal,
+            )
+            .err(),
             Ok(ClientEvent::CallAnswer { call_id, sdp }) => {
                 calls::answer(&state, &user, &call_id, &sdp).err()
             }
@@ -141,6 +173,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
     }
 
     let last = state.hub.unregister(user.id, conn_id);
+    groupcalls::connection_closed(&state, user.id, conn_id);
     if last {
         if let Err(e) = presence::went_offline(&state, &user).await {
             tracing::warn!("announcing presence: {e}");

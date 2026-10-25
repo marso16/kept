@@ -18,6 +18,17 @@ pub fn spawn(state: AppState) {
             crate::calm::send_summaries(&summaries).await;
         }
     });
+    // Every few seconds: scheduled messages whose time has come go out.
+    let scheduled = state.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(15));
+        loop {
+            tick.tick().await;
+            if let Err(e) = crate::scheduled::sweep(&scheduled).await {
+                tracing::warn!("sending scheduled messages: {e:?}");
+            }
+        }
+    });
     // Every few minutes: messages whose time is up fade.
     let fading = state.clone();
     tokio::spawn(async move {

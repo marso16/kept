@@ -126,3 +126,13 @@ export const ExpandIcon = () => (
     <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
   </Icon>
 );
+export const ClockIcon = () => (
+  <Icon>
+    <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" />
+  </Icon>
+);
+export const PinIcon = () => (
+  <Icon>
+    <path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" />
+  </Icon>
+);

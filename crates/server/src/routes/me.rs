@@ -4,8 +4,8 @@ use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use proto::{
-    CalmSettings, ChangePassword, DeleteAccount, PauseNotifications, PresenceSetting, Profile,
-    QuietHours, ReceiptSetting, Sessions,
+    CalmSettings, ChangePassword, DeleteAccount, DigestSettings, MentionSetting,
+    PauseNotifications, PresenceSetting, Profile, QuietHours, ReceiptSetting, Sessions,
 };
 
 use crate::AppState;
@@ -14,10 +14,11 @@ use crate::contacts::format_handle;
 use crate::db::User;
 use crate::error::AppError;
 
-async fn profile(state: &AppState, user: User) -> Result<Json<Profile>, AppError> {
+pub(crate) async fn profile(state: &AppState, user: User) -> Result<Json<Profile>, AppError> {
     let (discriminator, invite_code, show_presence, show_read_receipts) =
         state.db.profile_fields(user.id).await?;
     let is_admin = crate::reports::is_admin(state, &user);
+    let avatar = state.db.avatar_version(user.id).await?;
     Ok(Json(Profile {
         handle: format_handle(&user.username, discriminator),
         username: user.username,
@@ -25,6 +26,7 @@ async fn profile(state: &AppState, user: User) -> Result<Json<Profile>, AppError
         show_presence,
         is_admin,
         show_read_receipts,
+        avatar,
     }))
 }
 
@@ -134,6 +136,26 @@ pub async fn quiet_hours(
 ) -> Result<Json<CalmSettings>, AppError> {
     Ok(Json(
         crate::calm::set_quiet_hours(&state, &auth.user, &hours).await?,
+    ))
+}
+
+pub async fn digest(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(digest): Json<DigestSettings>,
+) -> Result<Json<CalmSettings>, AppError> {
+    Ok(Json(
+        crate::calm::set_digest(&state, &auth.user, &digest).await?,
+    ))
+}
+
+pub async fn mentions(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<MentionSetting>,
+) -> Result<Json<CalmSettings>, AppError> {
+    Ok(Json(
+        crate::calm::set_mentions(&state, &auth.user, req.break_through).await?,
     ))
 }
 

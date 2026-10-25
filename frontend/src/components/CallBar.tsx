@@ -23,6 +23,7 @@ import {
   VideoIcon,
   VideoOffIcon,
 } from "./Icons";
+import { useBackClose } from "../back";
 
 /**
  * The current call: a full card while it rings for you, the video screen
@@ -148,6 +149,7 @@ function Live({ stream, className, muted }: { stream: MediaStream | null; classN
 
 /** Video fills the screen; my camera sits small in a corner. */
 function Stage({ call }: { call: CallState }) {
+  useBackClose(() => setExpanded(false));
   const status = useStatus(call);
 
   useEffect(() => {

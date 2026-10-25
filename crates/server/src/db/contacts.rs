@@ -25,6 +25,7 @@ struct ContactListRow {
     note: Option<String>,
     allow_groups: bool,
     allow_status: bool,
+    avatar: Option<i64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -171,7 +172,8 @@ impl Db {
                     (o.show_presence AND me.show_presence AND {STATUS_ALLOWED}) AS shares_presence,
                     (extract(epoch FROM o.last_seen_at) * 1000)::BIGINT AS last_seen,
                     COALESCE(b.allow_groups, TRUE) AS allow_groups,
-                    COALESCE(b.allow_status, TRUE) AS allow_status
+                    COALESCE(b.allow_status, TRUE) AS allow_status,
+                    (extract(epoch FROM o.avatar_at) * 1000)::BIGINT AS avatar
              FROM contacts c
              JOIN users me ON me.id = $1
              JOIN users o ON o.id = CASE WHEN c.requester_id = $1
@@ -192,6 +194,7 @@ impl Db {
                 presence: None,
                 note: None,
                 boundaries: None,
+                avatar: None,
             };
             let asked = row.requester_id == user_id;
             let (status, blocked_by) = (row.status.as_str(), row.blocked_by);
@@ -208,6 +211,7 @@ impl Db {
                         groups: row.allow_groups,
                         status: row.allow_status,
                     });
+                    entry.avatar = row.avatar;
                     list.contacts.push(entry)
                 }
                 // Your own note on a request you sent, and theirs on one you received.
@@ -217,6 +221,8 @@ impl Db {
                 }
                 "pending" => {
                     entry.note = row.note;
+                    // They asked you, so you may see who is asking.
+                    entry.avatar = row.avatar;
                     list.incoming.push(entry)
                 }
                 "blocked" if blocked_by == Some(user_id) => list.blocked.push(entry),

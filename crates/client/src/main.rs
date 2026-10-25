@@ -134,8 +134,24 @@ async fn main() -> anyhow::Result<()> {
                         | ServerEvent::CallRinging { .. }
                         | ServerEvent::CallAccepted { .. }
                         | ServerEvent::CallIce { .. }
-                        | ServerEvent::CallEnded { .. },
+                        | ServerEvent::CallEnded { .. }
+                        | ServerEvent::GroupCallSignal { .. }
+                        | ServerEvent::ScheduledChanged { .. },
                     ) => {}
+                    Ok(ServerEvent::GroupCall {
+                        conversation_id,
+                        participants,
+                        ..
+                    }) => {
+                        if participants.is_empty() {
+                            println!("the call in {} ended", chats.title(conversation_id));
+                        } else {
+                            println!(
+                                "a call is going on in {}; join in the web app",
+                                chats.title(conversation_id)
+                            );
+                        }
+                    }
                     Err(e) => println!("unrecognized server event: {e}"),
                 }
             }

@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { errorText, signIn } from "../actions";
 import { useStore } from "../store";
 import { Wordmark } from "./Logo";
+import { ANDROID_APK, offerAndroidApp } from "../android";
 
 type Mode = "login" | "register";
 
@@ -54,6 +55,11 @@ export function AuthScreen() {
         <a className="auth-privacy" href="/privacy">
           How Kept handles your data
         </a>
+        {offerAndroidApp() && (
+          <a className="auth-privacy" href={ANDROID_APK} download>
+            Get the Android app
+          </a>
+        )}
       </section>
 
       <section className="auth-panel">

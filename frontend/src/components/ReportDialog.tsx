@@ -3,11 +3,13 @@ import { errorText, refreshContacts, toast } from "../actions";
 import { api } from "../api";
 import { REPORT_REASONS, type Message, type ReportReason } from "../types";
 import { CloseIcon } from "./Icons";
+import { useBackClose } from "../back";
 
 export type ReportTarget = { username: string; message?: Message };
 
 /** Report a message or a person to the moderators, optionally blocking them. */
 export function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
+  useBackClose(onClose);
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [note, setNote] = useState("");
   const [block, setBlock] = useState(false);

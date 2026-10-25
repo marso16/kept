@@ -4,9 +4,11 @@ import { api } from "../api";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { CloseIcon } from "./Icons";
+import { useBackClose } from "../back";
 
 /** Shown after opening someone's /add/<code> link while signed in. */
 export function InviteDialog({ code }: { code: string }) {
+  useBackClose(dismissInvite);
   const [owner, setOwner] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

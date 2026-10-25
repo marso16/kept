@@ -39,6 +39,13 @@ impl Db {
         Ok(row.map(|(id, username, hash)| (User { id, username }, hash)))
     }
 
+    pub async fn user_by_id(&self, id: i64) -> sqlx::Result<Option<User>> {
+        sqlx::query_as("SELECT id, username FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+    }
+
     pub async fn user_by_name(&self, username: &str) -> sqlx::Result<Option<User>> {
         sqlx::query_as("SELECT id, username FROM users WHERE lower(username) = lower($1)")
             .bind(username)

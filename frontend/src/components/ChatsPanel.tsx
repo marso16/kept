@@ -12,6 +12,8 @@ export function ChatsPanel() {
   const convos = useStore((s) => s.convos);
   const current = useStore((s) => s.current);
   const typing = useStore((s) => s.typing);
+  const drafts = useStore((s) => s.drafts);
+  const groupCalls = useStore((s) => s.groupCalls);
   const me = useStore((s) => s.session?.username);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -94,7 +96,7 @@ export function ChatsPanel() {
                 className={`row${c.id === current ? " is-active" : ""}${c.unread ? " is-unread" : ""}`}
                 onClick={() => openChat(c.id)}
               >
-                <Avatar name={title} group={c.kind === "group"} />
+                <Avatar name={title} group={c.kind === "group"} convoId={c.id} />
                 <span className="row-main">
                   <span className="row-top">
                     <span className="row-name">{title}</span>
@@ -105,8 +107,19 @@ export function ChatsPanel() {
                       <span className="row-preview is-typing">
                         {c.kind === "group" ? `${typers[0]} is typing...` : "typing..."}
                       </span>
+                    ) : groupCalls[c.id] ? (
+                      <span className="row-preview is-call">Call going on</span>
+                    ) : drafts[c.id] && c.id !== current ? (
+                      <span className="row-preview">
+                        <span className="row-draft">Draft:</span> {drafts[c.id].split("\n")[0]}
+                      </span>
                     ) : (
                       <span className="row-preview">{preview(c, me)}</span>
+                    )}
+                    {(c.unread_mentions ?? 0) > 0 && (
+                      <span className="count is-mention" title="You were mentioned">
+                        @
+                      </span>
                     )}
                     {c.unread > 0 && <span className="count">{c.unread > 99 ? "99+" : c.unread}</span>}
                   </span>
@@ -133,7 +146,7 @@ export function ChatsPanel() {
                 return (
                   <li key={m.id}>
                     <button className="row hit" onClick={() => openMessage(m.conversation_id, m.id)}>
-                      <Avatar name={title} size={32} group={convo?.kind === "group"} />
+                      <Avatar name={title} size={32} group={convo?.kind === "group"} convoId={convo?.id} />
                       <span className="row-main">
                         <span className="row-top">
                           <span className="row-name">{title}</span>
@@ -162,6 +175,7 @@ function preview(c: Conversation, me: string | undefined): string {
   if (!last) return c.kind === "group" ? `${c.members.length} members` : "No messages yet";
   const who = last.from === me ? "You: " : c.kind === "group" ? `${last.from}: ` : "";
   if (last.deleted) return `${who}Message deleted`;
+  if (last.poll) return `${who}${last.poll.kind === "poll" ? "Poll" : "List"}: ${last.body}`;
   if (!last.body && last.attachments.length) return `${who}${describeFiles(last)}`;
   return `${who}${last.body.split("\n")[0]}`;
 }

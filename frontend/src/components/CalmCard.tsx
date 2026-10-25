@@ -24,6 +24,7 @@ export function CalmCard() {
   const [start, setStart] = useState("22:00");
   const [end, setEnd] = useState("07:00");
   const [adding, setAdding] = useState("");
+  const [digestTime, setDigestTime] = useState("18:00");
 
   useEffect(() => {
     api.calm().then(
@@ -31,6 +32,7 @@ export function CalmCard() {
         setCalm(c);
         setStart(c.quiet_start);
         setEnd(c.quiet_end);
+        setDigestTime(c.digest_time || "18:00");
       },
       (e) => toast(errorText(e)),
     );
@@ -79,6 +81,9 @@ export function CalmCard() {
       <p className="hint">
         While it is quiet, messages still arrive but do not notify you. Afterwards you get one short summary.
       </p>
+      {calm.digest_enabled && (
+        <p className="hint">Daily digest on: message notifications wait for {calm.digest_time}.</p>
+      )}
 
       <div className="card-actions">
         {calm.paused_until ? (
@@ -128,6 +133,58 @@ export function CalmCard() {
           </button>
         )}
       </div>
+
+      <h4 className="calm-sub">Daily digest</h4>
+      <p className="hint">
+        Instead of a notification for every message, get one summary a day. Calls, and the people below, still reach you
+        right away.
+      </p>
+      <div className="time-row">
+        <label className="field-inline">
+          <span className="field-label">At</span>
+          <input className="input" type="time" value={digestTime} onChange={(e) => setDigestTime(e.target.value)} />
+        </label>
+      </div>
+      <div className="card-actions">
+        {calm.digest_enabled ? (
+          <>
+            <button
+              className="btn"
+              disabled={digestTime === calm.digest_time}
+              onClick={() =>
+                run(() => api.setDigest(true, digestTime, browserZone()), `Digest every day at ${digestTime}`)
+              }
+            >
+              Save time
+            </button>
+            <button
+              className="btn btn-quiet"
+              onClick={() => run(() => api.setDigest(false, digestTime, browserZone()), "Daily digest turned off")}
+            >
+              Turn off
+            </button>
+          </>
+        ) : (
+          <button
+            className="btn btn-primary"
+            onClick={() =>
+              run(() => api.setDigest(true, digestTime, browserZone()), `Digest every day at ${digestTime}`)
+            }
+          >
+            Turn on the digest
+          </button>
+        )}
+      </div>
+
+      <h4 className="calm-sub">Mentions</h4>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={calm.mentions_break_through}
+          onChange={(e) => run(() => api.setMentionsBreakThrough(e.target.checked))}
+        />
+        <span>When someone @mentions me in a group, notify me even while it is quiet</span>
+      </label>
 
       <h4 className="calm-sub">Can always reach me</h4>
       <p className="hint">These contacts still notify you while it is quiet.</p>

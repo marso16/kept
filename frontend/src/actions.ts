@@ -5,9 +5,22 @@ import { clearFiles } from "./files";
 import { disablePush, registerServiceWorker } from "./push";
 import { openSocket } from "./socket";
 import { clearVoice } from "./voice";
+import { clearAvatars } from "./avatars";
 import { connectCalls, endCalls, onCallEvent } from "./calls";
-import { type Chat, chatOf, convoTitle, getState, initialState, mergeMessages, saveSession, setState } from "./store";
-import type { Boundaries, Conversation, Message, ServerEvent } from "./types";
+import { connectGroupCalls, endGroupCall, onGroupCallSignal, onGroupCallState, rejoinGroupCall } from "./groupcall";
+import { clearDrafts, loadDrafts } from "./drafts";
+import {
+  type Chat,
+  chatOf,
+  convoTitle,
+  getState,
+  initialState,
+  mentionsMe,
+  mergeMessages,
+  saveSession,
+  setState,
+} from "./store";
+import type { Boundaries, Conversation, Message, Poll, ServerEvent } from "./types";
 
 const PAGE = 50;
 let socket: ReturnType<typeof openSocket> | null = null;
@@ -44,16 +57,21 @@ export function start() {
   const { session } = getState();
   if (!session) return;
   setToken(session.token);
+  loadDrafts(session.username);
   registerServiceWorker(openFromUrl);
   // A notification click may have opened us on /?c=<chat> or /?panel=contacts.
   void refreshAll().then(() => openFromUrl(location.href));
   socket?.close();
   connectCalls((event) => socket?.send(event) ?? false, toast);
+  connectGroupCalls((event) => socket?.send(event) ?? false, toast);
   socket = openSocket({
     ticket: async () => (await api.wsTicket()).ticket,
     onEvent,
     onStatus: (online) => setState({ online }),
-    onReconnect: () => void refreshAll(true),
+    onReconnect: () => {
+      void refreshAll(true);
+      rejoinGroupCall();
+    },
     shouldReconnect: async () => {
       try {
         await api.me();
@@ -70,6 +88,7 @@ export function signOut(callServer = true) {
   // Stop this device's notifications first, then end the session, using the
   // token captured here (it is cleared below).
   const session = getState().session?.token ?? null;
+  clearDrafts(getState().session?.username);
   void (async () => {
     await disablePush(callServer ? session : null).catch(() => {});
     if (callServer && session) await api.logoutAs(session).catch(() => {});
@@ -77,8 +96,10 @@ export function signOut(callServer = true) {
   readSent = {};
   typingSent = {};
   endCalls();
+  endGroupCall();
   clearFiles();
   clearVoice();
+  clearAvatars();
   socket?.close();
   socket = null;
   setToken(null);
@@ -142,6 +163,19 @@ function forget(id: number) {
 
 function onEvent(event: ServerEvent) {
   switch (event.type) {
+    case "ready":
+      // The server follows up with the group calls going on right now.
+      setState({ groupCalls: {} });
+      break;
+    case "group_call":
+      onGroupCallState(event.conversation_id, event.participants, event.started_at);
+      break;
+    case "group_call_signal":
+      onGroupCallSignal(event);
+      break;
+    case "scheduled_changed":
+      if (getState().scheduled[event.conversation_id]) void loadScheduled(event.conversation_id);
+      break;
     case "message":
       receive(event);
       break;
@@ -213,6 +247,7 @@ function receive(m: Message) {
   if (messages === chat.messages) return; // already have it
   const incoming = m.from !== me();
   const viewing = s.current === id && !document.hidden;
+  const mention = incoming && !viewing && convo?.kind === "group" && mentionsMe(m.body, me());
   setState({
     chats: { ...s.chats, [id]: { ...chat, messages } },
     convos: convo
@@ -222,6 +257,7 @@ function receive(m: Message) {
             ...convo,
             last_message: !convo.last_message || m.id >= convo.last_message.id ? m : convo.last_message,
             unread: convo.unread + (incoming && !viewing ? 1 : 0),
+            unread_mentions: (convo.unread_mentions ?? 0) + (mention ? 1 : 0),
           },
         }
       : s.convos,
@@ -262,8 +298,92 @@ function removeFaded(id: number, ids: number[]) {
     const messages = chat.messages
       .filter((m) => !gone.has(m.id))
       .map((m) => (m.reply_to && gone.has(m.reply_to.id) ? { ...m, reply_to: null } : m));
-    return { chats: { ...s.chats, [id]: { ...chat, messages } } };
+    const convo = s.convos[id];
+    const pinned = convo?.pinned?.filter((p) => !gone.has(p.id));
+    return {
+      chats: { ...s.chats, [id]: { ...chat, messages } },
+      convos: convo && pinned?.length !== convo.pinned?.length ? { ...s.convos, [id]: { ...convo, pinned } } : s.convos,
+    };
   });
+}
+
+/** Pins a message to the top of the chat, or unpins it. */
+export async function setPinned(m: Message, pin: boolean) {
+  try {
+    applyUpdate(await (pin ? api.pin(m.id) : api.unpin(m.id)));
+    await refreshConvo(m.conversation_id);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+// ---------- polls and lists ----------
+
+/** Creates a poll or list in a chat. Throws so the dialog can show the error. */
+export async function createPoll(
+  id: number,
+  poll: { kind: Poll["kind"]; question: string; items: string[]; multiple: boolean },
+) {
+  receive(await api.createPoll(id, poll));
+}
+
+/** Runs a poll change and shows the updated message. */
+export async function pollAction(change: () => Promise<Message>) {
+  try {
+    applyUpdate(await change());
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+// ---------- send later ----------
+
+export async function loadScheduled(id: number) {
+  try {
+    const list = await api.scheduled(id);
+    setState((s) => ({ scheduled: { ...s.scheduled, [id]: list } }));
+  } catch {
+    // Not important enough to interrupt; the list stays as it was.
+  }
+}
+
+/** Schedules a message. Throws so the composer keeps the text on failure. */
+export async function scheduleMessage(id: number, body: string, sendAt: number, replyTo?: number) {
+  const list = await api.schedule(id, body, sendAt, replyTo);
+  setState((s) => ({ scheduled: { ...s.scheduled, [id]: list } }));
+}
+
+export async function rescheduleMessage(id: number, scheduledId: number, sendAt: number) {
+  try {
+    const list = await api.reschedule(scheduledId, sendAt);
+    setState((s) => ({ scheduled: { ...s.scheduled, [id]: list } }));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function cancelScheduled(id: number, scheduledId: number) {
+  setState((s) => ({
+    scheduled: { ...s.scheduled, [id]: (s.scheduled[id] ?? []).filter((m) => m.id !== scheduledId) },
+  }));
+  try {
+    await api.cancelScheduled(scheduledId);
+  } catch (e) {
+    toast(errorText(e));
+  }
+  void loadScheduled(id);
+}
+
+export async function sendScheduledNow(id: number, scheduledId: number) {
+  setState((s) => ({
+    scheduled: { ...s.scheduled, [id]: (s.scheduled[id] ?? []).filter((m) => m.id !== scheduledId) },
+  }));
+  try {
+    await api.sendScheduledNow(scheduledId);
+  } catch (e) {
+    toast(errorText(e));
+  }
+  void loadScheduled(id);
 }
 
 /** Keeps a message (on the chat's shelf, never fades) or lets it fade again. */
@@ -305,6 +425,7 @@ function onRead(id: number, reader: string, lastReadId: number) {
       m.username === reader && m.last_read_id < lastReadId ? { ...m, last_read_id: lastReadId } : m,
     );
     let unread = convo.unread;
+    let mentions = convo.unread_mentions;
     if (reader === me()) {
       // Read on another of my devices (or echoed back from this one).
       const chat = s.chats[id];
@@ -313,8 +434,9 @@ function onRead(id: number, reader: string, lastReadId: number) {
         : convo.last_message && convo.last_message.id <= lastReadId
           ? 0
           : convo.unread;
+      if (!unread) mentions = 0;
     }
-    return { convos: { ...s.convos, [id]: { ...convo, members, unread } } };
+    return { convos: { ...s.convos, [id]: { ...convo, members, unread, unread_mentions: mentions } } };
   });
 }
 
@@ -336,7 +458,9 @@ let readSent: Record<number, number> = {};
 export function markRead(id: number) {
   const s = getState();
   const convo = s.convos[id];
-  if (convo?.unread) setState({ convos: { ...s.convos, [id]: { ...convo, unread: 0 } } });
+  if (convo?.unread || convo?.unread_mentions) {
+    setState({ convos: { ...s.convos, [id]: { ...convo, unread: 0, unread_mentions: 0 } } });
+  }
   const messages = chatOf(s, id).messages;
   // The server clamps this to the newest real message.
   const upTo = Math.max(messages[messages.length - 1]?.id ?? 0, convo?.last_message?.id ?? 0);
@@ -349,6 +473,7 @@ export function markRead(id: number) {
 
 export async function openChat(id: number) {
   setState({ current: id, panel: "chats" });
+  if (!getState().scheduled[id]) void loadScheduled(id);
   if (chatOf(getState(), id).loaded) {
     markRead(id);
     return;
@@ -600,6 +725,26 @@ export async function deleteAccount(password: string) {
 }
 
 // ---------- profile ----------
+
+/** Sets my profile picture (a file) or removes it (null). */
+export async function setMyAvatar(file: File | null) {
+  try {
+    const profile = file ? await api.setAvatar(file) : await api.removeAvatar();
+    setState({ profile });
+    toast(file ? "Profile picture updated" : "Profile picture removed");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function setGroupAvatar(id: number, file: File | null) {
+  try {
+    store(file ? await api.setGroupAvatar(id, file) : await api.removeGroupAvatar(id));
+    toast(file ? "Group picture updated" : "Group picture removed");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
 
 export async function newHandle() {
   try {

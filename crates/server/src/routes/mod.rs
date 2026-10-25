@@ -1,5 +1,6 @@
 mod accounts;
 mod attachments;
+mod avatars;
 mod contacts;
 mod invites;
 mod me;
@@ -12,7 +13,7 @@ mod ws;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
-use proto::MAX_ATTACHMENT_BYTES;
+use proto::{MAX_ATTACHMENT_BYTES, MAX_AVATAR_UPLOAD_BYTES};
 
 use crate::{AppState, web};
 
@@ -36,11 +37,27 @@ pub fn router(state: AppState) -> Router {
             get(invites::list_mine).post(invites::create),
         )
         .route("/api/me/invites/{code}", delete(invites::revoke))
+        .route(
+            "/api/me/avatar",
+            put(avatars::set_mine)
+                .layer(DefaultBodyLimit::max(MAX_AVATAR_UPLOAD_BYTES + 1024))
+                .delete(avatars::remove_mine),
+        )
+        .route("/api/avatars/users/{username}", get(avatars::user))
+        .route("/api/avatars/groups/{id}", get(avatars::group))
+        .route(
+            "/api/conversations/{id}/avatar",
+            put(avatars::set_group)
+                .layer(DefaultBodyLimit::max(MAX_AVATAR_UPLOAD_BYTES + 1024))
+                .delete(avatars::remove_group),
+        )
         .route("/api/me/presence", put(me::set_presence))
         .route("/api/me/receipts", put(me::receipts))
         .route("/api/me/calm", get(me::calm))
         .route("/api/me/calm/quiet-hours", put(me::quiet_hours))
         .route("/api/me/calm/pause", post(me::pause))
+        .route("/api/me/calm/digest", put(me::digest))
+        .route("/api/me/calm/mentions", put(me::mentions))
         .route(
             "/api/me/calm/break-through/{username}",
             put(me::add_break_through).delete(me::remove_break_through),
@@ -84,6 +101,27 @@ pub fn router(state: AppState) -> Router {
         .route("/api/conversations/{id}/read", post(messages::read))
         .route("/api/conversations/{id}/fade", put(messages::set_fade))
         .route("/api/conversations/{id}/kept", get(messages::kept))
+        .route("/api/conversations/{id}/media", get(messages::media))
+        .route("/api/conversations/{id}/polls", post(messages::create_poll))
+        .route(
+            "/api/conversations/{id}/scheduled",
+            get(messages::scheduled).post(messages::schedule),
+        )
+        .route(
+            "/api/scheduled/{id}",
+            put(messages::reschedule).delete(messages::cancel_scheduled),
+        )
+        .route(
+            "/api/scheduled/{id}/send",
+            post(messages::send_scheduled_now),
+        )
+        .route("/api/polls/{id}/vote", put(messages::vote))
+        .route("/api/polls/{id}/close", post(messages::close_poll))
+        .route("/api/polls/{id}/items", post(messages::add_item))
+        .route(
+            "/api/poll-items/{id}",
+            put(messages::set_done).delete(messages::remove_item),
+        )
         .route(
             "/api/conversations/{id}/attachments",
             // Room for the largest file plus request overhead.
@@ -102,6 +140,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/push/subscription",
             put(push::subscribe).delete(push::unsubscribe),
+        )
+        .route(
+            "/api/message/{id}/pin",
+            put(messages::pin).delete(messages::unpin),
         )
         .route(
             "/api/message/{id}/keep",

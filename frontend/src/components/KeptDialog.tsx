@@ -6,6 +6,7 @@ import { chatOf, useStore } from "../store";
 import { type Conversation, FADE_CHOICES, type Message } from "../types";
 import { voiceTime } from "../voice";
 import { CloseIcon } from "./Icons";
+import { useBackClose } from "../back";
 
 function preview(m: Message): string {
   if (m.body) return m.body;
@@ -17,6 +18,7 @@ function preview(m: Message): string {
 
 /** The chat's Kept shelf, and whether new messages fade. */
 export function KeptDialog({ convo, onClose }: { convo: Conversation; onClose: () => void }) {
+  useBackClose(onClose);
   const me = useStore((s) => s.session?.username);
   // Keeps and unkeeps made in the chat while this is open show up here too.
   const live = useStore((s) => chatOf(s, convo.id).messages);

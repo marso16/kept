@@ -1,9 +1,11 @@
 import { setBoundaries } from "../actions";
 import type { Boundaries, ContactEntry } from "../types";
 import { CloseIcon } from "./Icons";
+import { useBackClose } from "../back";
 
 /** What one contact may do: add you to groups, see when you are online. Saved on every change. */
 export function BoundariesDialog({ entry, onClose }: { entry: ContactEntry; onClose: () => void }) {
+  useBackClose(onClose);
   const current: Boundaries = entry.boundaries ?? { groups: true, status: true };
   const name = entry.username;
   const change = (next: Partial<Boundaries>) => void setBoundaries(name, { ...current, ...next });

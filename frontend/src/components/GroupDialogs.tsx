@@ -1,12 +1,15 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { addMember, createGroup, errorText, leaveGroup, removeMember, renameGroup } from "../actions";
+import { addMember, createGroup, errorText, leaveGroup, removeMember, renameGroup, setGroupAvatar } from "../actions";
 import { useStore } from "../store";
 import type { Conversation } from "../types";
 import { Avatar } from "./Avatar";
 import { ConfirmButton } from "./ConfirmButton";
+import { PictureButtons } from "./PictureButtons";
 import { CloseIcon } from "./Icons";
+import { useBackClose } from "../back";
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useBackClose(onClose);
   return (
     <div
       className="overlay"
@@ -104,6 +107,14 @@ export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClo
   return (
     <Dialog title="Group info" onClose={onClose}>
       <p className="eyebrow">Group</p>
+      <div className="group-picture">
+        <Avatar name={convo.title ?? "Group"} size={64} group convoId={convo.id} />
+        {owner ? (
+          <PictureButtons hasPicture={!!convo.avatar} onPick={(file) => setGroupAvatar(convo.id, file)} />
+        ) : (
+          <p className="hint">Only the owner can change the group picture.</p>
+        )}
+      </div>
       {owner ? (
         <form
           className="input-row"

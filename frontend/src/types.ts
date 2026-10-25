@@ -19,7 +19,59 @@ export interface Message {
   /** On the chat's Kept shelf; it never fades. */
   kept?: boolean;
   kept_by?: string | null;
+  /** Pinned to the top of the chat. */
+  pinned?: boolean;
+  pinned_by?: string | null;
+  /** A poll or shared list; `body` is its question or name. */
+  poll?: Poll | null;
 }
+
+/** Matches MAX_PINS on the server. */
+export const MAX_PINS = 5;
+
+export interface Poll {
+  id: number;
+  kind: "poll" | "list";
+  /** Polls: more than one option may be picked. */
+  multiple: boolean;
+  closed: boolean;
+  items: PollItem[];
+}
+
+export interface PollItem {
+  id: number;
+  text: string;
+  added_by: string | null;
+  /** Polls: who picked it. */
+  votes: string[];
+  /** Lists: who ticked it off. */
+  done_by: string | null;
+}
+
+/** Match the server's limits. */
+export const MAX_QUESTION_CHARS = 300;
+export const MAX_ITEM_CHARS = 200;
+export const MAX_POLL_OPTIONS = 12;
+
+/** A message waiting to be sent; only its writer sees it. */
+export interface ScheduledMessage {
+  id: number;
+  conversation_id: number;
+  body: string;
+  reply_to: ReplyPreview | null;
+  send_at: number;
+  created_at: number;
+}
+
+export interface CallParticipant {
+  username: string;
+  device: string;
+}
+
+/** Matches MAX_GROUP_CALL on the server. */
+export const MAX_GROUP_CALL = 4;
+
+export type MediaKind = "photos" | "files" | "voice" | "links";
 
 export interface Reaction {
   emoji: string;
@@ -51,6 +103,7 @@ export interface Voice {
 /** Match the server's limits. */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
+export const MAX_AVATAR_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export interface ReplyPreview {
   id: number;
@@ -69,6 +122,8 @@ export interface Member {
   last_read_id: number;
   /** Both of you share read receipts, so their read position is real. */
   shares_receipts: boolean;
+  /** Version of the picture (Unix ms); absent or null: no picture. */
+  avatar?: number | null;
 }
 
 export interface Conversation {
@@ -84,6 +139,12 @@ export interface Conversation {
   /** New messages fade after this many seconds; null means they stay. */
   fade_after_secs?: number | null;
   fade_set_by?: string | null;
+  /** Pinned messages, newest pin first. */
+  pinned?: ReplyPreview[];
+  /** Unread messages that mention you. */
+  unread_mentions?: number;
+  /** Version of the picture (Unix ms); absent or null: no picture. */
+  avatar?: number | null;
 }
 
 export type CallEndReason = "hung_up" | "declined" | "missed" | "busy" | "answered_elsewhere" | "connection_lost";
@@ -126,6 +187,8 @@ export interface Profile {
   /** Can review reports. */
   is_admin: boolean;
   show_read_receipts: boolean;
+  /** Version of the picture (Unix ms); absent or null: no picture. */
+  avatar?: number | null;
 }
 
 export interface CalmSettings {
@@ -137,6 +200,11 @@ export interface CalmSettings {
   paused_until: number | null;
   quiet_now: boolean;
   break_through: string[];
+  /** One notification a day at `digest_time` ("HH:MM") instead of one per message. */
+  digest_enabled: boolean;
+  digest_time: string;
+  /** Being mentioned in a group notifies you even while it is quiet. */
+  mentions_break_through: boolean;
 }
 
 export type ReportReason = "spam" | "harassment" | "inappropriate" | "impersonation" | "other";
@@ -176,6 +244,8 @@ export interface ContactEntry {
   note?: string;
   /** For contacts: what you allow this person to do. */
   boundaries?: Boundaries;
+  /** Version of the picture (Unix ms); absent or null: no picture. */
+  avatar?: number | null;
 }
 
 /** What you allow one contact to do. Both start allowed. */
@@ -232,4 +302,19 @@ export type ServerEvent =
   | { type: "call_accepted"; call_id: string; sdp: string }
   | { type: "call_ice"; call_id: string; candidate: string }
   | { type: "call_ended"; call_id: string; reason: CallEndReason }
+  | {
+      type: "group_call";
+      conversation_id: number;
+      participants: CallParticipant[];
+      started_at: number;
+    }
+  | {
+      type: "group_call_signal";
+      conversation_id: number;
+      from: string;
+      from_device: string;
+      to_device: string;
+      signal: string;
+    }
+  | { type: "scheduled_changed"; conversation_id: number }
   | { type: "signed_out" };

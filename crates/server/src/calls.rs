@@ -153,6 +153,15 @@ pub struct Calls {
 }
 
 impl Calls {
+    /// In a one-to-one call (ringing included).
+    pub fn busy(&self, user_id: i64) -> bool {
+        self.active
+            .lock()
+            .unwrap()
+            .values()
+            .any(|c| c.other(user_id).is_some())
+    }
+
     fn get(&self, call_id: &str) -> Option<Call> {
         self.active.lock().unwrap().get(call_id).cloned()
     }
@@ -223,6 +232,13 @@ pub async fn start(
         .find(|&id| id != me.id)
         .ok_or_else(|| AppError::BadRequest("nobody to call".into()))?;
 
+    if state.group_calls.involves(me.id) {
+        return Err(AppError::Conflict("you are already in a call".into()));
+    }
+    if state.group_calls.involves(callee) {
+        ended(state, call_id, &[me.id], CallEndReason::Busy);
+        return Ok(());
+    }
     {
         let mut active = state.calls.active.lock().unwrap();
         if active.contains_key(call_id) {
@@ -260,7 +276,14 @@ pub async fn start(
         state.hub.send(callee, &call.incoming(call_id));
     }
     // Calls follow Calm mode like messages: quiet means no ringing push.
-    let ring = crate::calm::filter_push(state, &[callee], me.id, conversation_id).await;
+    let ring = crate::calm::filter_push(
+        state,
+        &[callee],
+        me.id,
+        conversation_id,
+        crate::calm::Ping::Call,
+    )
+    .await;
     push::notify(
         state,
         ring,

@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.marcelinokeyrouz.kept",
+      "sha256_cert_fingerprints": ["1B:6A:02:3D:AE:A9:8F:F0:77:5A:81:C3:F8:42:93:F4:09:1A:9B:4E:BC:13:32:BF:19:1E:A5:6F:50:75:CE:2F"]
+    }
+  }
+]

@@ -1194,3 +1194,626 @@
     bottom: auto;
   }
 }
+
+/* ---------- links and mentions ---------- */
+.bubble-text a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.mention {
+  font-weight: 600;
+}
+.mention.is-me {
+  padding: 0 2px;
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+.msg.is-mine .mention.is-me {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+/* A message that mentions you gets the signal edge. */
+.msg.is-mention .bubble {
+  border-left: 3px solid var(--signal);
+}
+.mention-list {
+  position: absolute;
+  left: 20px;
+  bottom: 100%;
+  z-index: 6;
+  min-width: 220px;
+  max-width: calc(100% - 40px);
+  margin-bottom: 6px;
+  padding: 4px;
+  list-style: none;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--hard-shadow);
+}
+.mention-option {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  font-weight: 500;
+}
+.mention-option.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.mention-option.is-active .hint {
+  color: inherit;
+  opacity: 0.7;
+}
+
+/* ---------- pinned ---------- */
+.pin-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: 0;
+  border: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.pinned-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--rule-soft);
+  border-left: 3px solid var(--signal);
+}
+.pinned-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  text-align: left;
+}
+.pinned-open svg {
+  flex: none;
+  color: var(--signal);
+}
+.pinned-text {
+  min-width: 0;
+  display: grid;
+}
+.pinned-label {
+  font: 500 10.5px/1.3 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+.pinned-body {
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- group call banner ---------- */
+.call-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 20px;
+  font: 12px/1.4 var(--mono);
+  background: var(--paper-2);
+  border-bottom: 1px solid var(--rule-soft);
+}
+.call-banner-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  background: var(--ok);
+  animation: call-banner-blink 1.6s steps(2, start) infinite;
+}
+@keyframes call-banner-blink {
+  to {
+    opacity: 0.25;
+  }
+}
+.call-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.call-banner-note {
+  color: var(--ink-3);
+}
+.call-banner .btn {
+  gap: 6px;
+}
+.call-banner .btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- polls and lists ---------- */
+.msg.has-poll .msg-body {
+  width: min(78%, 400px);
+}
+.msg.has-poll .bubble {
+  width: 100%;
+  white-space: normal;
+}
+.poll {
+  display: grid;
+  gap: 8px;
+  padding: 2px 0 4px;
+}
+.poll-kind {
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+.poll-question {
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.poll-options,
+.list-items {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+.poll-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  overflow: hidden;
+  isolation: isolate;
+}
+.poll-option:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.poll-bar {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--signal-soft);
+  transform-origin: left;
+  transition: transform 0.25s;
+}
+.msg.is-mine .poll-bar {
+  background: rgba(255, 255, 255, 0.14);
+}
+.poll-option.is-picked {
+  border-width: 2px;
+  padding: 7px 9px;
+}
+.poll-box {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1.5px solid currentColor;
+}
+.poll-box.is-round {
+  border-radius: 50%;
+}
+.poll-option.is-picked .poll-box {
+  background: currentColor;
+  box-shadow: inset 0 0 0 2px var(--theirs);
+}
+.msg.is-mine .poll-option.is-picked .poll-box {
+  box-shadow: inset 0 0 0 2px var(--mine);
+}
+.poll-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.poll-count {
+  font: 500 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.poll-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font: 11.5px/1.4 var(--mono);
+  opacity: 0.75;
+}
+.poll-link {
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.list-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.list-check {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.list-check input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--signal);
+}
+.list-text {
+  overflow-wrap: anywhere;
+}
+.list-item.is-done .list-text {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.list-by {
+  font: 11px/1 var(--mono);
+  opacity: 0.6;
+}
+.list-remove {
+  width: 28px;
+  height: 28px;
+  color: inherit;
+}
+.list-remove svg {
+  width: 14px;
+  height: 14px;
+}
+.list-add {
+  display: flex;
+  gap: 6px;
+}
+.list-add .input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.msg.is-mine .list-add .input {
+  background: var(--mine-ink);
+  color: var(--mine);
+}
+.poll-inputs {
+  display: grid;
+  gap: 6px;
+}
+
+/* ---------- attach menu ---------- */
+.attach-wrap {
+  position: relative;
+}
+.attach-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 6;
+  display: grid;
+  min-width: 170px;
+  padding: 4px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--hard-shadow);
+}
+.attach-menu button {
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: 500;
+}
+.attach-menu button:hover,
+.attach-menu button:focus-visible {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* ---------- send later ---------- */
+.composer-wrap {
+  position: relative;
+}
+.schedule-pop {
+  position: absolute;
+  right: 20px;
+  bottom: 100%;
+  z-index: 6;
+  width: min(320px, calc(100% - 40px));
+  margin-bottom: 6px;
+  padding: 12px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--hard-shadow);
+}
+.schedule-title {
+  margin-bottom: 8px;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--signal);
+}
+.schedule-presets {
+  display: grid;
+  list-style: none;
+  margin-bottom: 10px;
+}
+.schedule-preset {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.schedule-preset:hover,
+.schedule-preset:focus-visible {
+  background: var(--paper-2);
+}
+.schedule-when {
+  font: 12px/1.6 var(--mono);
+  color: var(--ink-2);
+}
+.schedule-custom {
+  display: flex;
+  gap: 6px;
+}
+.schedule-custom .input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.schedule-btn {
+  flex: none;
+  align-self: center;
+}
+.scheduled {
+  position: relative;
+  margin: 10px 20px 0;
+  border: 1px dashed var(--ink-3);
+  border-radius: var(--radius);
+}
+.scheduled-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  text-align: left;
+  font: 12px/1.4 var(--mono);
+  color: var(--ink-2);
+}
+.scheduled-head svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--signal);
+}
+.scheduled-head > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scheduled-toggle {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.scheduled-list {
+  max-height: 34dvh;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px dashed var(--ink-3);
+}
+.scheduled-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.scheduled-item:last-child {
+  border-bottom: 0;
+}
+.scheduled-when {
+  font: 500 12px/1.5 var(--mono);
+  color: var(--signal);
+}
+.scheduled-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scheduled-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.scheduled .schedule-pop {
+  right: 0;
+  width: min(320px, 100%);
+}
+
+/* ---------- chat list extras ---------- */
+.row-draft {
+  color: var(--signal);
+  font-weight: 500;
+}
+.row-preview.is-call {
+  color: var(--ok);
+  font-weight: 500;
+}
+.count.is-mention {
+  margin-right: 4px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* ---------- media page ---------- */
+.media-dialog {
+  max-height: min(86dvh, 760px);
+  display: flex;
+  flex-direction: column;
+}
+.media-dialog .tabs {
+  margin-bottom: 14px;
+}
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+}
+.media-thumb {
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--paper-2);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+}
+.media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.media-list {
+  overflow-y: auto;
+}
+.media-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.media-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font: 12px/1.4 var(--mono);
+  color: var(--ink-2);
+}
+.media-link {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.media-more {
+  align-self: center;
+  margin-top: 12px;
+}
+
+/* ---------- group calls ---------- */
+.gc-grid {
+  position: absolute;
+  inset: 64px 12px 88px;
+  display: grid;
+  gap: 8px;
+}
+.gc-2 {
+  grid-template-columns: 1fr 1fr;
+}
+.gc-3,
+.gc-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.gc-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid color-mix(in srgb, var(--stage-ink) 25%, transparent);
+  border-radius: var(--radius);
+}
+.gc-tile.is-self {
+  border-color: color-mix(in srgb, var(--stage-ink) 50%, transparent);
+}
+.gc-tile.is-connecting {
+  opacity: 0.6;
+}
+.gc-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.gc-video.is-mirrored {
+  transform: scaleX(-1);
+}
+.gc-avatar {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.gc-name {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  font: 500 12px/1.3 var(--mono);
+  background: color-mix(in srgb, var(--stage) 80%, transparent);
+  color: var(--stage-ink);
+}
+.gc-name svg {
+  width: 14px;
+  height: 14px;
+  color: var(--signal);
+}
+.gc-state {
+  opacity: 0.7;
+}
+@media (max-width: 760px) {
+  /* Portrait phones: stack two people instead of squeezing them side by side. */
+  .gc-2 {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  .scheduled,
+  .draft-bar {
+    margin-left: 12px;
+    margin-right: 12px;
+  }
+  .mention-list {
+    left: 12px;
+    max-width: calc(100% - 24px);
+  }
+  .schedule-pop {
+    right: 12px;
+    width: calc(100% - 24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-banner-dot {
+    animation: none;
+  }
+}

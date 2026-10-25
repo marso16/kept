@@ -15,17 +15,23 @@ import {
   editMessage,
   errorText,
   setKept,
+  setPinned,
   loadOlder,
   notifyTyping,
+  openMessage,
   react,
+  scheduleMessage,
+  cancelScheduled,
   sendMessage,
   toast,
 } from "../actions";
+import { setDraft as saveDraft } from "../drafts";
+import { joinGroupCall, useGroupCall } from "../groupcall";
 import { uploadFile } from "../api";
 import { humanSize } from "../files";
 import { MAX_VOICE_MS, type Recorder, micError, startRecording, voiceTime } from "../voice";
 import { clock, dayLabel, lastSeen, lastSeenShort, startOfDay } from "../format";
-import { chatOf, convoTitle, otherMember, setState, typingIn, useStore } from "../store";
+import { chatOf, convoTitle, getState, mentionsMe, otherMember, setState, typingIn, useStore } from "../store";
 import {
   type Attachment,
   type Conversation,
@@ -33,6 +39,8 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_MESSAGE,
   type Message,
+  type Poll,
+  type ScheduledMessage,
   type Presence,
   QUICK_REACTIONS,
   fadeLabel,
@@ -43,8 +51,25 @@ import { ConfirmButton } from "./ConfirmButton";
 import { GroupInfoDialog } from "./GroupDialogs";
 import { KeptDialog } from "./KeptDialog";
 import { ReportDialog, type ReportTarget } from "./ReportDialog";
-import { AttachIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, PhoneIcon, SendIcon, VideoIcon } from "./Icons";
+import {
+  AttachIcon,
+  BackIcon,
+  ClockIcon,
+  CloseIcon,
+  MicIcon,
+  MoreIcon,
+  PhoneIcon,
+  PinIcon,
+  SendIcon,
+  VideoIcon,
+} from "./Icons";
+import { GroupCallBanner } from "./GroupCallView";
+import { MediaDialog } from "./MediaDialog";
+import { NewPollDialog, PollCard } from "./Polls";
+import { RichText } from "./RichText";
+import { SchedulePicker, ScheduledStrip, whenLabel } from "./Schedule";
 import { startCall, useCall } from "../calls";
+import { useBackClose } from "../back";
 
 const MAX_CHARS = 4000;
 /** Messages from one person this close together are drawn as one group. */
@@ -80,6 +105,7 @@ export function ChatView({ id }: { id: number }) {
 }
 
 function ChatScreen({ convo }: { convo: Conversation }) {
+  useBackClose(closeChat);
   const me = useStore((s) => s.session?.username);
   const group = convo.kind === "group";
   const peer = group ? null : otherMember(convo, me);
@@ -93,7 +119,10 @@ function ChatScreen({ convo }: { convo: Conversation }) {
   const [dragging, setDragging] = useState(false);
   const [menu, setMenu] = useState(false);
   const [shelf, setShelf] = useState(false);
+  const [media, setMedia] = useState(false);
   const call = useCall();
+  const gc = useGroupCall();
+  const busy = !!call || !!gc;
   const menuRef = useRef<HTMLDivElement>(null);
 
   // The small-screen menu closes on any click outside it.
@@ -145,7 +174,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
         <button className="icon-btn back" onClick={closeChat} aria-label="Back to list">
           <BackIcon />
         </button>
-        <Avatar name={title} size={36} group={group} />
+        <Avatar name={title} size={36} group={group} convoId={convo.id} />
         <div className="chat-who">
           <p className="chat-name">{title}</p>
           <p className={`chat-sub${typers.length ? " is-typing" : ""}${contact?.presence?.online ? " is-online" : ""}`}>
@@ -157,9 +186,9 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           <button
             className="icon-btn head-call"
             onClick={() => void startCall(convo.id, peer)}
-            disabled={!!call || !online}
+            disabled={busy || !online}
             aria-label={`Call ${peer}`}
-            title={call ? "You are in a call" : `Voice call ${peer}`}
+            title={busy ? "You are in a call" : `Voice call ${peer}`}
           >
             <PhoneIcon />
           </button>
@@ -168,9 +197,31 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           <button
             className="icon-btn head-call"
             onClick={() => void startCall(convo.id, peer, true)}
-            disabled={!!call || !online}
+            disabled={busy || !online}
             aria-label={`Video call ${peer}`}
-            title={call ? "You are in a call" : `Video call ${peer}`}
+            title={busy ? "You are in a call" : `Video call ${peer}`}
+          >
+            <VideoIcon />
+          </button>
+        )}
+        {group && (
+          <button
+            className="icon-btn head-call"
+            onClick={() => void joinGroupCall(convo.id)}
+            disabled={busy || !online}
+            aria-label="Call the group"
+            title={busy ? "You are in a call" : "Start or join a group call (up to 4 people)"}
+          >
+            <PhoneIcon />
+          </button>
+        )}
+        {group && (
+          <button
+            className="icon-btn head-call"
+            onClick={() => void joinGroupCall(convo.id, true)}
+            disabled={busy || !online}
+            aria-label="Video call the group"
+            title={busy ? "You are in a call" : "Start or join a group video call (up to 4 people)"}
           >
             <VideoIcon />
           </button>
@@ -195,6 +246,16 @@ function ChatScreen({ convo }: { convo: Conversation }) {
               title="Kept messages and fading"
             >
               Kept
+            </button>
+            <button
+              className="btn btn-quiet btn-small"
+              onClick={() => {
+                setMenu(false);
+                setMedia(true);
+              }}
+              title="Photos, files, voice messages and links in this chat"
+            >
+              Media
             </button>
             {group && (
               <button
@@ -232,6 +293,8 @@ function ChatScreen({ convo }: { convo: Conversation }) {
           </div>
         </div>
       </header>
+      <PinnedBar convo={convo} canWrite={canWrite} />
+      {group && <GroupCallBanner conversationId={convo.id} />}
       {convo.fade_after_secs ? (
         <p className="fade-banner">
           <span className="fade-banner-mark" aria-hidden="true" />
@@ -261,7 +324,53 @@ function ChatScreen({ convo }: { convo: Conversation }) {
       {info && group && <GroupInfoDialog convo={convo} onClose={() => setInfo(false)} />}
       {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} />}
       {shelf && <KeptDialog convo={convo} onClose={() => setShelf(false)} />}
+      {media && <MediaDialog convo={convo} onClose={() => setMedia(false)} />}
     </section>
+  );
+}
+
+/** The chat's pinned messages: one at a time, tap to jump to it and on to the next. */
+function PinnedBar({ convo, canWrite }: { convo: Conversation; canWrite: boolean }) {
+  const me = useStore((s) => s.session?.username);
+  const pins = convo.pinned ?? [];
+  const [index, setIndex] = useState(0);
+  if (!pins.length) return null;
+  const pin = pins[index % pins.length];
+  return (
+    <div className="pinned-bar">
+      <button
+        className="pinned-open"
+        onClick={() => {
+          void openMessage(convo.id, pin.id);
+          setIndex((i) => (i + 1) % pins.length);
+        }}
+        title="Show in the chat"
+      >
+        <PinIcon />
+        <span className="pinned-text">
+          <span className="pinned-label">
+            Pinned{pins.length > 1 ? ` ${(index % pins.length) + 1} of ${pins.length}` : ""}
+            {", "}
+            {pin.from === me ? "you" : pin.from}
+          </span>
+          <span className="pinned-body">{pin.body || "Attachment"}</span>
+        </span>
+      </button>
+      {canWrite && (
+        <button
+          className="icon-btn"
+          aria-label="Unpin"
+          title="Unpin"
+          onClick={() => {
+            const message = chatOf(getState(), convo.id).messages.find((m) => m.id === pin.id);
+            void setPinned(message ?? ({ id: pin.id, conversation_id: convo.id } as Message), false);
+            setIndex(0);
+          }}
+        >
+          <CloseIcon />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -285,6 +394,7 @@ function MessageList({
   const snapshot = useRef({ id: 0, count: 0, firstId: 0, height: 0, top: 0, nearBottom: true });
   const group = convo.kind === "group";
   const title = convoTitle(convo, me);
+  const members = convo.members.map((m) => m.username);
 
   // Keep the view where the reader expects it: at the bottom for new messages,
   // and anchored in place when older ones are added above.
@@ -356,7 +466,7 @@ function MessageList({
       {!chat.loaded && !chat.messages.length && <p className="messages-note">Loading</p>}
       {chat.loaded && (chat.done || !chat.messages.length) && (
         <div className="messages-start">
-          <Avatar name={title} size={56} group={group} />
+          <Avatar name={title} size={56} group={group} convoId={convo.id} />
           <p className="messages-start-name">{title}</p>
           <p className="hint">
             {chat.messages.length
@@ -383,6 +493,8 @@ function MessageList({
                 me={me}
                 joined={joined}
                 showName={group && !joined && m.from !== me}
+                members={members}
+                mentionsMe={group && m.from !== me && mentionsMe(m.body, me)}
                 selected={selected === m.id}
                 canWrite={canWrite}
                 receipt={r}
@@ -428,6 +540,8 @@ function Bubble({
   me,
   joined,
   showName,
+  members,
+  mentionsMe: mentioned,
   selected,
   canWrite,
   receipt,
@@ -442,6 +556,8 @@ function Bubble({
   me: string | undefined;
   joined: boolean;
   showName: boolean;
+  members: string[];
+  mentionsMe: boolean;
   selected: boolean;
   canWrite: boolean;
   receipt: string | null;
@@ -454,7 +570,7 @@ function Bubble({
 }) {
   const mine = message.from === me;
   const quote = message.reply_to;
-  const editable = mine && canWrite && Date.now() - message.sent_at < EDIT_WINDOW_MS;
+  const editable = mine && canWrite && !message.poll && Date.now() - message.sent_at < EDIT_WINDOW_MS;
   // Keeping needs no write access, so even a chat you can no longer write in has actions.
   const actions = !message.deleted;
   const fadeSoon =
@@ -462,6 +578,9 @@ function Bubble({
   const hover = [
     new Date(message.sent_at).toLocaleString(),
     message.kept ? `Kept${message.kept_by ? ` by ${message.kept_by === me ? "you" : message.kept_by}` : ""}` : "",
+    message.pinned
+      ? `Pinned${message.pinned_by ? ` by ${message.pinned_by === me ? "you" : message.pinned_by}` : ""}`
+      : "",
     !message.kept && message.fade_at ? `Fades ${new Date(message.fade_at).toLocaleString()}` : "",
   ]
     .filter(Boolean)
@@ -471,7 +590,7 @@ function Bubble({
   return (
     <div
       id={`msg-${message.id}`}
-      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}`}
+      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll ? " has-poll" : ""}`}
     >
       {showName && <p className="msg-sender">{message.from}</p>}
       <div className="msg-body">
@@ -491,10 +610,17 @@ function Bubble({
           {message.attachments.length > 0 && <AttachmentList files={message.attachments} onOpen={onOpenFile} />}
           {message.deleted ? (
             <span className="bubble-text is-deleted">Message deleted</span>
+          ) : message.poll ? (
+            <PollCard message={message} me={me} canWrite={canWrite} />
           ) : (
-            message.body && <span className="bubble-text">{message.body}</span>
+            message.body && (
+              <span className="bubble-text">
+                <RichText text={message.body} me={me} members={members} />
+              </span>
+            )
           )}
           <span className="bubble-time">
+            {message.pinned && <span className="pin-mark" aria-label="Pinned" />}
             {message.kept && <span className="kept-mark" aria-label="Kept" />}
             {fadeSoon && <span className="fade-hint">{fadesIn(fadeSoon)} </span>}
             {message.edited_at && !message.deleted ? "edited " : ""}
@@ -516,6 +642,11 @@ function Bubble({
             <button className="msg-action" onClick={() => void setKept(message, !message.kept)}>
               {message.kept ? "Unkeep" : "Keep"}
             </button>
+            {canWrite && (
+              <button className="msg-action" onClick={() => void setPinned(message, !message.pinned)}>
+                {message.pinned ? "Unpin" : "Pin"}
+              </button>
+            )}
             {editable && (
               <button className="msg-action" onClick={onEdit}>
                 Edit
@@ -608,8 +739,18 @@ function Composer({
   onTakeDropped: () => void;
 }) {
   const me = useStore((s) => s.session?.username);
-  const [text, setText] = useState("");
+  // A draft left in this chat earlier comes back.
+  const [text, setText] = useState(() => getState().drafts[convo.id] ?? "");
   const [pending, setPending] = useState<Pending[]>([]);
+  const [attachMenu, setAttachMenu] = useState(false);
+  const [pollKind, setPollKind] = useState<Poll["kind"] | null>(null);
+  const [scheduling, setScheduling] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [mentionPick, setMentionPick] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState(false);
+  const nextCaret = useRef<number | null>(null);
+  const attachRef = useRef<HTMLDivElement>(null);
+  const group = convo.kind === "group";
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const editing = draft?.mode === "edit";
@@ -618,6 +759,75 @@ function Composer({
   const [recorder, setRecorder] = useState<Recorder | null>(null);
   const [voiceProgress, setVoiceProgress] = useState<number | null>(null);
   const showMic = !editing && !text.trim() && pending.length === 0;
+
+  /** The text changed by typing: saved as this chat's draft (edits are not drafts). */
+  function updateText(value: string) {
+    setText(value);
+    setMentionClosed(false);
+    if (!editing) saveDraft(convo.id, value);
+  }
+
+  /** After an edit ends, the draft that was there before comes back. */
+  const restoreDraft = () => setText(getState().drafts[convo.id] ?? "");
+
+  // @ at the start of a word in a group: suggest people in it.
+  const query = group && !editing && !mentionClosed ? text.slice(0, caret).match(/(^|[^\w])@(\w{0,32})$/) : null;
+  const suggestions = query
+    ? [...convo.members.map((m) => m.username).filter((u) => u !== me), "everyone"]
+        .filter((n) => n.toLowerCase().startsWith(query[2].toLowerCase()))
+        .slice(0, 6)
+    : [];
+
+  function pickMention(name: string) {
+    const before = text.slice(0, caret).replace(/@\w*$/, `@${name} `);
+    updateText(before + text.slice(caret));
+    nextCaret.current = before.length;
+    setCaret(before.length);
+    setMentionPick(0);
+  }
+
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (el && nextCaret.current !== null) {
+      el.focus();
+      el.setSelectionRange(nextCaret.current, nextCaret.current);
+      nextCaret.current = null;
+    }
+  }, [text]);
+
+  // The attach menu closes on any click outside it.
+  useEffect(() => {
+    if (!attachMenu) return;
+    const close = (e: PointerEvent) => {
+      if (!attachRef.current?.contains(e.target as Node)) setAttachMenu(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [attachMenu]);
+
+  async function schedule(at: number) {
+    setScheduling(false);
+    const body = text;
+    const replyTo = draft?.mode === "reply" ? draft.message.id : undefined;
+    try {
+      await scheduleMessage(convo.id, body, at, replyTo);
+      toast(`Scheduled for ${whenLabel(at)}`);
+      setText("");
+      saveDraft(convo.id, "");
+      setDraft(null);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+
+  /** A scheduled message back into the box, to change and send or schedule again. */
+  function editScheduled(m: ScheduledMessage) {
+    if (text.trim() && !window.confirm("Replace what you are writing with the scheduled message?")) return;
+    updateText(m.body);
+    void cancelScheduled(convo.id, m.id);
+    toast("Back in the box. Send it, or schedule it again.");
+    area.current?.focus();
+  }
 
   useLayoutEffect(() => {
     const el = area.current;
@@ -735,7 +945,7 @@ function Composer({
   }
 
   function cancel() {
-    if (editing) setText("");
+    if (editing) restoreDraft();
     setDraft(null);
   }
 
@@ -745,16 +955,36 @@ function Composer({
     if (!canSend) return;
     if (editing) {
       if (text !== draft.message.body) void editMessage(draft.message.id, text);
+      restoreDraft();
     } else {
       sendMessage(convo.id, text, draft?.mode === "reply" ? draft.message.id : undefined, ready);
       clearPending();
+      setText("");
+      saveDraft(convo.id, "");
     }
-    setText("");
     setDraft(null);
     area.current?.focus();
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (suggestions.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setMentionPick((i) => (i + step + suggestions.length) % suggestions.length);
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing) {
+        e.preventDefault();
+        pickMention(suggestions[Math.min(mentionPick, suggestions.length - 1)]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMentionClosed(true);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
@@ -772,6 +1002,32 @@ function Composer({
 
   return (
     <div className="composer-wrap">
+      <ScheduledStrip conversationId={convo.id} onEdit={editScheduled} />
+      {suggestions.length > 0 && (
+        <ul className="mention-list" role="listbox" aria-label="Mention someone">
+          {suggestions.map((name, i) => (
+            <li key={name}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === mentionPick}
+                className={`mention-option${i === mentionPick ? " is-active" : ""}`}
+                onPointerDown={(e) => {
+                  // Keep the focus in the box.
+                  e.preventDefault();
+                  pickMention(name);
+                }}
+              >
+                <span>@{name}</span>
+                {name === "everyone" && <span className="hint">everyone in the group</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {scheduling && (
+        <SchedulePicker title="Send it later" onPick={(at) => void schedule(at)} onClose={() => setScheduling(false)} />
+      )}
       {draft && (
         <div className="draft-bar">
           <span className="draft-label">
@@ -837,16 +1093,53 @@ function Composer({
           </>
         ) : (
           <>
-            <button
-              type="button"
-              className="icon-btn attach"
-              onClick={() => picker.current?.click()}
-              disabled={editing}
-              aria-label="Attach files"
-              title="Attach files (you can also paste or drop them)"
-            >
-              <AttachIcon />
-            </button>
+            <div className="attach-wrap" ref={attachRef}>
+              <button
+                type="button"
+                className="icon-btn attach"
+                onClick={() => setAttachMenu(!attachMenu)}
+                disabled={editing}
+                aria-label="Attach a file, or start a poll or list"
+                aria-expanded={attachMenu}
+                title="Files (you can also paste or drop them), polls and lists"
+              >
+                <AttachIcon />
+              </button>
+              {attachMenu && (
+                <div className="attach-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenu(false);
+                      picker.current?.click();
+                    }}
+                  >
+                    Photo or file
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenu(false);
+                      setPollKind("poll");
+                    }}
+                  >
+                    Poll
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenu(false);
+                      setPollKind("list");
+                    }}
+                  >
+                    Shared list
+                  </button>
+                </div>
+              )}
+            </div>
             <textarea
               ref={area}
               rows={1}
@@ -854,13 +1147,29 @@ function Composer({
               maxLength={MAX_CHARS}
               placeholder={editing ? "Edit your message" : ready.length ? "Add a caption" : `Message ${title}`}
               onChange={(e) => {
-                setText(e.target.value);
+                updateText(e.target.value);
+                setCaret(e.target.selectionStart);
                 if (!editing && e.target.value) notifyTyping(convo.id);
               }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+              onBlur={() => setMentionClosed(true)}
+              onFocus={() => setMentionClosed(false)}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               autoFocus={window.matchMedia("(min-width: 761px)").matches}
             />
+            {!editing && !showMic && pending.length === 0 && (
+              <button
+                type="button"
+                className="icon-btn schedule-btn"
+                onClick={() => setScheduling(!scheduling)}
+                aria-label="Send later"
+                aria-expanded={scheduling}
+                title="Send later"
+              >
+                <ClockIcon />
+              </button>
+            )}
             {showMic ? (
               <button
                 type="button"
@@ -880,6 +1189,7 @@ function Composer({
           </>
         )}
       </form>
+      {pollKind && <NewPollDialog conversationId={convo.id} kind={pollKind} onClose={() => setPollKind(null)} />}
     </div>
   );
 }

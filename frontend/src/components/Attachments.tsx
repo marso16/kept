@@ -11,6 +11,7 @@ import { cancelDownload, downloadFile, humanSize, isImage, useDownload, useFileU
 import type { Attachment, Voice } from "../types";
 import { SPEEDS, playExclusive, saveSpeed, savedSpeed, voiceTime, voiceUrl } from "../voice";
 import { CloseIcon, DownloadIcon, PauseIcon, PlayIcon } from "./Icons";
+import { useBackClose } from "../back";
 
 /** Images as a thumbnail grid, voice messages as players, other files as rows with a download button. */
 export function AttachmentList({ files, onOpen }: { files: Attachment[]; onOpen: (file: Attachment) => void }) {
@@ -225,6 +226,7 @@ function Thumb({ file, onOpen }: { file: Attachment; onOpen: () => void }) {
 
 /** Full-size image viewer. */
 export function Lightbox({ file, onClose }: { file: Attachment; onClose: () => void }) {
+  useBackClose(onClose);
   const url = useFileUrl(file.id);
   const progress = useDownload(file.id);
   useEffect(() => {

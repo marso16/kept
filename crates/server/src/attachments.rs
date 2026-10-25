@@ -22,7 +22,7 @@ const UPLOADS_PER_HOUR: usize = 200;
 
 /// Images decoded at the same time. Each can use up to 256 MB, so a burst of
 /// big photos waits its turn instead of running the server out of memory.
-static DECODES: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
+pub(crate) static DECODES: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 
 fn storage(state: &AppState) -> Result<&Arc<Storage>, AppError> {
     state

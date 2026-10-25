@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { ContactList, Conversation, Message, Profile } from "./types";
+import type { CallParticipant, ContactList, Conversation, Message, Profile, ScheduledMessage } from "./types";
 
 export interface Chat {
   messages: Message[];
@@ -33,6 +33,17 @@ export interface State {
   pendingInvite: string | null;
   /** A message to scroll to and highlight once it is on screen (from search). */
   focusMessage: number | null;
+  /** My messages waiting to be sent, per conversation (only chats opened so far). */
+  scheduled: Record<number, ScheduledMessage[]>;
+  /** Calls going on in groups, per conversation. */
+  groupCalls: Record<number, GroupCallInfo>;
+  /** Unsent text per conversation, kept on this device. */
+  drafts: Record<number, string>;
+}
+
+export interface GroupCallInfo {
+  participants: CallParticipant[];
+  started_at: number;
 }
 
 export const emptyContacts: ContactList = { contacts: [], incoming: [], outgoing: [], blocked: [] };
@@ -69,6 +80,9 @@ export function initialState(): State {
     toasts: [],
     typing: {},
     focusMessage: null,
+    scheduled: {},
+    groupCalls: {},
+    drafts: {},
     pendingInvite: invite ? decodeURIComponent(invite[1]) : null,
   };
 }
@@ -99,8 +113,10 @@ export function useStore<T>(select: (s: State) => T): T {
 /** Shared so selectors return the same object for chats not fetched yet. */
 const EMPTY_CHAT: Chat = { messages: [], loaded: false, done: false, loading: false };
 const NOBODY_TYPING: Record<string, number> = {};
+const NOTHING_SCHEDULED: ScheduledMessage[] = [];
 
 export const chatOf = (s: State, id: number): Chat => s.chats[id] ?? EMPTY_CHAT;
+export const scheduledIn = (s: State, id: number): ScheduledMessage[] => s.scheduled[id] ?? NOTHING_SCHEDULED;
 export const typingIn = (s: State, id: number): Record<string, number> => s.typing[id] ?? NOBODY_TYPING;
 
 /** The other person in a direct chat (yourself, for an old note-to-self chat). */
@@ -118,4 +134,11 @@ export function mergeMessages(existing: Message[], incoming: Message[]): Message
   const fresh = incoming.filter((m) => !seen.has(m.id));
   if (!fresh.length) return existing;
   return [...existing, ...fresh].sort((a, b) => a.id - b.id);
+}
+
+/** Whether a group message mentions `me` by name, or everyone. */
+export function mentionsMe(body: string, me: string | undefined): boolean {
+  if (!me || !body.includes("@")) return false;
+  const names = new RegExp(`(^|[^\\w])@(${me}|everyone)(?![\\w])`, "i");
+  return names.test(body);
 }

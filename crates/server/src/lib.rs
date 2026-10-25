@@ -1,6 +1,7 @@
 pub mod account;
 pub mod attachments;
 pub mod auth;
+pub mod avatars;
 pub mod backup;
 pub mod calls;
 pub mod calm;
@@ -10,14 +11,17 @@ pub mod conversations;
 pub mod db;
 pub mod error;
 pub mod fade;
+pub mod groupcalls;
 pub mod hub;
 pub mod limiter;
 pub mod links;
 pub mod maintenance;
+pub mod polls;
 pub mod presence;
 pub mod push;
 pub mod reports;
 mod routes;
+pub mod scheduled;
 pub mod search;
 pub mod storage;
 mod thumbs;
@@ -29,6 +33,7 @@ use std::sync::Arc;
 
 use calls::{Calls, IceConfig};
 use db::Db;
+use groupcalls::GroupCalls;
 use hub::Hub;
 use limiter::RateLimiter;
 use links::LinkSigner;
@@ -53,8 +58,10 @@ pub struct AppState {
     pub links: Arc<LinkSigner>,
     /// Single-use tickets for browser WebSockets.
     pub tickets: Arc<Tickets>,
-    /// Voice calls in progress.
+    /// One-to-one calls in progress.
     pub calls: Arc<Calls>,
+    /// Group calls in progress, by conversation.
+    pub group_calls: Arc<GroupCalls>,
     /// STUN/TURN servers handed to browsers for calls.
     pub ice: Arc<IceConfig>,
 }
@@ -76,6 +83,7 @@ impl AppState {
             links: Arc::new(LinkSigner::random()),
             tickets: Arc::new(Tickets::default()),
             calls: Arc::new(Calls::default()),
+            group_calls: Arc::new(GroupCalls::default()),
             ice: Arc::new(IceConfig::default()),
         }
     }

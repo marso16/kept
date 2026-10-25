@@ -50,7 +50,110 @@ pub struct Message {
     /// Who kept it (None if that account was deleted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_by: Option<String>,
+    /// Pinned to the top of the chat.
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_by: Option<String>,
+    /// A poll or shared list carried by this message; `body` is its question or name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<Poll>,
 }
+
+/// Most messages pinned in one chat at a time.
+pub const MAX_PINS: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PollKind {
+    /// People vote for options.
+    Poll,
+    /// Anyone adds items and ticks them off.
+    List,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Poll {
+    pub id: i64,
+    pub kind: PollKind,
+    /// Polls: more than one option may be picked.
+    pub multiple: bool,
+    /// Polls: voting has ended.
+    pub closed: bool,
+    pub items: Vec<PollItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollItem {
+    pub id: i64,
+    pub text: String,
+    #[serde(default)]
+    pub added_by: Option<String>,
+    /// Polls: who picked it.
+    #[serde(default)]
+    pub votes: Vec<String>,
+    /// Lists: who ticked it off.
+    #[serde(default)]
+    pub done_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewPoll {
+    pub kind: PollKind,
+    /// The question, or the list's name.
+    pub question: String,
+    /// Poll options, or a list's first items.
+    #[serde(default)]
+    pub items: Vec<String>,
+    #[serde(default)]
+    pub multiple: bool,
+}
+
+/// Your votes: replaces the ones you gave before; empty takes them back.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Vote {
+    pub items: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewItem {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetDone {
+    pub done: bool,
+}
+
+pub const MAX_QUESTION_CHARS: usize = 300;
+pub const MAX_ITEM_CHARS: usize = 200;
+pub const MAX_POLL_OPTIONS: usize = 12;
+pub const MAX_LIST_ITEMS: usize = 100;
+
+/// A message waiting to be sent at `send_at`. Only its writer sees it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduledMessage {
+    pub id: i64,
+    pub conversation_id: i64,
+    pub body: String,
+    #[serde(default)]
+    pub reply_to: Option<ReplyPreview>,
+    /// Unix milliseconds.
+    pub send_at: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduleRequest {
+    pub body: String,
+    #[serde(default)]
+    pub reply_to: Option<i64>,
+    /// Unix milliseconds, at least a minute ahead and at most a year.
+    pub send_at: i64,
+}
+
+/// Most messages one person can have waiting.
+pub const MAX_SCHEDULED: i64 = 50;
 
 /// How long new messages can last in a chat set to fade: an hour, a day, a
 /// week or a month.
@@ -160,6 +263,10 @@ pub struct Member {
     /// share read receipts).
     #[serde(default)]
     pub shares_receipts: bool,
+    /// Version of the profile picture (Unix ms); None means there is none.
+    /// Fetch it from `/api/avatars/users/{username}?v={avatar}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -181,6 +288,16 @@ pub struct Conversation {
     /// Who chose the current fade setting.
     #[serde(default)]
     pub fade_set_by: Option<String>,
+    /// Pinned messages, newest pin first.
+    #[serde(default)]
+    pub pinned: Vec<ReplyPreview>,
+    /// Unread messages that mention you.
+    #[serde(default)]
+    pub unread_mentions: i64,
+    /// Groups: version of the group picture (Unix ms), from
+    /// `/api/avatars/groups/{id}?v={avatar}`; None means there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -204,6 +321,9 @@ pub struct RenameGroup {
 pub struct AddMember {
     pub username: String,
 }
+
+/// Largest picture you can upload for a profile or group; it is made small on the server.
+pub const MAX_AVATAR_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 
 /// Most people a group can hold.
 pub const MAX_GROUP_MEMBERS: usize = 100;
@@ -259,6 +379,10 @@ pub struct Profile {
     /// Whether others can see when you read their messages (reciprocal).
     #[serde(default)]
     pub show_read_receipts: bool,
+    /// Version of the profile picture (Unix ms); None means there is none.
+    /// Fetch it from `/api/avatars/users/{username}?v={avatar}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
 }
 
 /// Calm mode: when notifications stay quiet, and who may still break through.
@@ -276,6 +400,29 @@ pub struct CalmSettings {
     pub quiet_now: bool,
     /// Contacts who still notify you while it is quiet.
     pub break_through: Vec<String>,
+    /// One notification a day, at `digest_time` ("HH:MM", local), instead of one per message.
+    #[serde(default)]
+    pub digest_enabled: bool,
+    #[serde(default)]
+    pub digest_time: String,
+    /// Being mentioned in a group notifies you even while it is quiet.
+    #[serde(default)]
+    pub mentions_break_through: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DigestSettings {
+    pub enabled: bool,
+    /// Local time, "HH:MM".
+    pub time: String,
+    /// IANA name; also becomes the time zone for quiet hours.
+    #[serde(default)]
+    pub timezone: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MentionSetting {
+    pub break_through: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -337,6 +484,10 @@ pub struct ContactEntry {
     /// For accepted contacts: what you allow this person to do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundaries: Option<Boundaries>,
+    /// Version of the profile picture (Unix ms); None means there is none.
+    /// Fetch it from `/api/avatars/users/{username}?v={avatar}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
 }
 
 /// What you allow one contact to do. Both start allowed.
@@ -542,7 +693,36 @@ pub enum ClientEvent {
     CallIce { call_id: String, candidate: String },
     /// Hang up, cancel, or decline.
     CallEnd { call_id: String },
+    /// Join the group's call, starting it if nobody is in it. `device` is
+    /// random per tab, so signals reach the right one of your devices.
+    GroupCallJoin {
+        conversation_id: i64,
+        device: String,
+    },
+    GroupCallLeave {
+        conversation_id: i64,
+        device: String,
+    },
+    /// Connection setup for one other participant (offer, answer or network
+    /// route, as JSON the server does not read).
+    GroupCallSignal {
+        conversation_id: i64,
+        device: String,
+        to: String,
+        to_device: String,
+        signal: String,
+    },
 }
+
+/// One device in a group call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallParticipant {
+    pub username: String,
+    pub device: String,
+}
+
+/// Most people in one group call: everyone connects to everyone.
+pub const MAX_GROUP_CALL: usize = 4;
 
 /// Why a call ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -657,5 +837,23 @@ pub enum ServerEvent {
     CallEnded {
         call_id: String,
         reason: CallEndReason,
+    },
+    /// Who is in a group's call now; empty means it ended.
+    GroupCall {
+        conversation_id: i64,
+        participants: Vec<CallParticipant>,
+        /// Unix milliseconds when the call started.
+        started_at: i64,
+    },
+    GroupCallSignal {
+        conversation_id: i64,
+        from: String,
+        from_device: String,
+        to_device: String,
+        signal: String,
+    },
+    /// Your messages waiting to be sent in this chat changed; fetch them again.
+    ScheduledChanged {
+        conversation_id: i64,
     },
 }

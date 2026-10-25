@@ -1,17 +1,18 @@
 use proto::{
-    ConversationKind, EDIT_WINDOW_MS, MAX_ATTACHMENTS_PER_MESSAGE, MAX_BODY_CHARS, Message,
-    ServerEvent,
+    ConversationKind, EDIT_WINDOW_MS, MAX_ATTACHMENTS_PER_MESSAGE, MAX_BODY_CHARS, MAX_PINS,
+    Message, PollKind, ServerEvent,
 };
 
 use crate::AppState;
 use crate::attachments::delete_files;
-use crate::conversations::membership;
+use crate::calm::Ping;
+use crate::conversations::{announce, membership};
 use crate::db::{MessageMeta, User, now_millis};
 use crate::error::AppError;
 use crate::push::{self, Notification};
 
 /// A message needs text, unless it carries files.
-fn check_body(body: &str, has_files: bool) -> Result<(), AppError> {
+pub(crate) fn check_body(body: &str, has_files: bool) -> Result<(), AppError> {
     if body.trim().is_empty() && !has_files {
         return Err(AppError::BadRequest("message is empty".into()));
     }
@@ -47,7 +48,50 @@ pub(crate) async fn can_write(
     Ok(members)
 }
 
-fn send_all(state: &AppState, members: &[i64], event: &ServerEvent) {
+/// Members named with @username in `body` (any case), or everyone with
+/// @everyone; never the writer.
+pub fn mentioned(body: &str, members: &[(i64, String)], writer: i64) -> Vec<i64> {
+    let mut found = Vec::new();
+    let mut prev: Option<char> = None;
+    for (i, c) in body.char_indices() {
+        let starts_word = prev.is_none_or(|p| !(p.is_alphanumeric() || p == '_'));
+        prev = Some(c);
+        if c != '@' || !starts_word {
+            continue;
+        }
+        let rest = &body[i + 1..];
+        let len = rest
+            .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+            .unwrap_or(rest.len());
+        let name = &rest[..len];
+        if name.eq_ignore_ascii_case("everyone") {
+            found.extend(members.iter().map(|(id, _)| *id));
+        } else if let Some((id, _)) = members.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {
+            found.push(*id);
+        }
+    }
+    found.retain(|&id| id != writer);
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// Records who a group message mentions; direct chats have no mentions.
+async fn record_mentions(
+    state: &AppState,
+    writer: i64,
+    message: &Message,
+) -> Result<Vec<i64>, AppError> {
+    if !state.db.is_group(message.conversation_id).await? {
+        return Ok(Vec::new());
+    }
+    let members = state.db.member_names(message.conversation_id).await?;
+    let ids = mentioned(&message.body, &members, writer);
+    state.db.set_mentions(message.id, &ids).await?;
+    Ok(ids)
+}
+
+pub(crate) fn send_all(state: &AppState, members: &[i64], event: &ServerEvent) {
     for &member in members {
         state.hub.send(member, event);
     }
@@ -88,13 +132,21 @@ pub async fn deliver(
                 "those files cannot be sent: upload them to this chat first".into(),
             )
         })?;
+    let mentions = record_mentions(state, sender.id, &message).await?;
     send_all(state, &members, &ServerEvent::Message(message.clone()));
-    notify_members(state, sender, &members, &message).await;
+    notify_members(state, sender, &members, &message, &mentions).await;
     Ok(message)
 }
 
-/// Push notification for everyone else in the conversation.
-async fn notify_members(state: &AppState, sender: &User, members: &[i64], message: &Message) {
+/// Push notification for everyone else in the conversation. People
+/// mentioned are told so, and may hear it even while quiet.
+pub(crate) async fn notify_members(
+    state: &AppState,
+    sender: &User,
+    members: &[i64],
+    message: &Message,
+    mentions: &[i64],
+) {
     let others: Vec<i64> = members
         .iter()
         .copied()
@@ -103,10 +155,13 @@ async fn notify_members(state: &AppState, sender: &User, members: &[i64], messag
     if others.is_empty() || state.push.is_none() {
         return;
     }
-    let text = if message.body.trim().is_empty() {
-        describe_files(message)
-    } else {
-        push::preview(&message.body)
+    let text = match &message.poll {
+        Some(poll) if poll.kind == PollKind::Poll => {
+            format!("Poll: {}", push::preview(&message.body))
+        }
+        Some(_) => format!("List: {}", push::preview(&message.body)),
+        None if message.body.trim().is_empty() => describe_files(message),
+        None => push::preview(&message.body),
     };
     // Groups show their name as the title; direct chats show the sender.
     let group = state
@@ -115,21 +170,49 @@ async fn notify_members(state: &AppState, sender: &User, members: &[i64], messag
         .await
         .ok()
         .flatten();
-    let (title, body) = match group {
-        Some(title) => (title, format!("{}: {text}", sender.username)),
-        None => (sender.username.clone(), text),
+    let (title, body, mention_body) = match group {
+        Some(title) => (
+            title,
+            format!("{}: {text}", sender.username),
+            format!("{} mentioned you: {text}", sender.username),
+        ),
+        None => (sender.username.clone(), text.clone(), text),
     };
     // Quiet recipients get a summary later instead (unless the sender breaks through).
-    let notify_now =
-        crate::calm::filter_push(state, &others, sender.id, message.conversation_id).await;
+    let notify_now = crate::calm::filter_push(
+        state,
+        &others,
+        sender.id,
+        message.conversation_id,
+        Ping::Message {
+            mentioned: mentions,
+        },
+    )
+    .await;
+    let (named, rest): (Vec<i64>, Vec<i64>) =
+        notify_now.into_iter().partition(|id| mentions.contains(id));
+    let tag = format!("conv-{}", message.conversation_id);
+    let url = format!("/?c={}", message.conversation_id);
+    if !named.is_empty() {
+        push::notify(
+            state,
+            named,
+            Notification {
+                title: title.clone(),
+                body: mention_body,
+                tag: tag.clone(),
+                url: url.clone(),
+            },
+        );
+    }
     push::notify(
         state,
-        notify_now,
+        rest,
         Notification {
             title,
             body,
-            tag: format!("conv-{}", message.conversation_id),
-            url: format!("/?c={}", message.conversation_id),
+            tag,
+            url,
         },
     );
 }
@@ -185,12 +268,14 @@ pub(crate) async fn broadcast_update(
 
 pub async fn edit(state: &AppState, me: &User, id: i64, body: &str) -> Result<Message, AppError> {
     let meta = own_message(state, me, id).await?;
+    let current = state.db.message(id).await?;
+    if current.as_ref().is_some_and(|m| m.poll.is_some()) {
+        return Err(AppError::Forbidden(
+            "polls and lists cannot be edited".into(),
+        ));
+    }
     // Clearing the text is fine only if the message still has files.
-    let has_files = state
-        .db
-        .message(id)
-        .await?
-        .is_some_and(|m| !m.attachments.is_empty());
+    let has_files = current.is_some_and(|m| !m.attachments.is_empty());
     check_body(body, has_files)?;
     if now_millis() - meta.sent_at > EDIT_WINDOW_MS {
         return Err(AppError::Forbidden(
@@ -199,6 +284,37 @@ pub async fn edit(state: &AppState, me: &User, id: i64, body: &str) -> Result<Me
     }
     can_write(state, me, meta.conversation_id).await?;
     state.db.edit_message(id, body).await?;
+    let message = broadcast_update(state, &meta, id).await?;
+    // Mentions follow the new text; nobody is notified again.
+    record_mentions(state, me.id, &message).await?;
+    Ok(message)
+}
+
+/// Pins a message to the top of the chat, or unpins it. Anyone who can
+/// write in the chat may do either.
+pub async fn pin(state: &AppState, me: &User, id: i64, pin: bool) -> Result<Message, AppError> {
+    let not_found = || AppError::NotFound("no such message".into());
+    let meta = state.db.message_meta(id).await?.ok_or_else(not_found)?;
+    if meta.deleted {
+        return Err(not_found());
+    }
+    can_write(state, me, meta.conversation_id)
+        .await
+        .map_err(|e| match e {
+            AppError::NotFound(_) => not_found(),
+            other => other,
+        })?;
+    let pinned = state.db.message(id).await?.is_some_and(|m| m.pinned);
+    if pin == pinned {
+        return broadcast_update(state, &meta, id).await;
+    }
+    if pin && state.db.pin_count(meta.conversation_id).await? >= MAX_PINS as i64 {
+        return Err(AppError::BadRequest(format!(
+            "a chat can have {MAX_PINS} pinned messages; unpin one first"
+        )));
+    }
+    state.db.set_pinned(id, pin.then_some(me.id)).await?;
+    announce(state, meta.conversation_id).await?;
     broadcast_update(state, &meta, id).await
 }
 
@@ -290,7 +406,27 @@ pub async fn react(
 
 #[cfg(test)]
 mod tests {
-    use super::valid_emoji;
+    use super::{mentioned, valid_emoji};
+
+    #[test]
+    fn mentions_match_members_as_whole_words() {
+        let members = [
+            (1, "Sam".to_string()),
+            (2, "lea_k".into()),
+            (3, "me".into()),
+        ];
+        assert_eq!(mentioned("hi @sam and @LEA_K!", &members, 3), [1, 2]);
+        assert_eq!(
+            mentioned("mail sam@sam.com", &members, 3),
+            Vec::<i64>::new()
+        );
+        assert_eq!(mentioned("@samuel @nobody", &members, 3), Vec::<i64>::new());
+        assert_eq!(
+            mentioned("@me talking to myself", &members, 3),
+            Vec::<i64>::new()
+        );
+        assert_eq!(mentioned("@everyone dinner?", &members, 3), [1, 2]);
+    }
 
     #[test]
     fn reactions_must_be_emoji() {

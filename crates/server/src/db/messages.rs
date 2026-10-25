@@ -15,13 +15,15 @@ pub(super) const MESSAGE_COLUMNS: &str = "
     CASE WHEN q.deleted_at IS NULL THEN left(q.body, 160) ELSE '' END AS reply_body,
     q.deleted_at IS NOT NULL AS reply_deleted,
     (extract(epoch FROM m.fade_at) * 1000)::BIGINT AS fade_at,
-    m.kept_at IS NOT NULL AS kept, ks.username AS kept_by";
+    m.kept_at IS NOT NULL AS kept, ks.username AS kept_by,
+    m.pinned_at IS NOT NULL AS pinned, ps.username AS pinned_by";
 
 pub(super) const MESSAGE_JOINS: &str = "
     JOIN users s ON s.id = m.sender_id
     LEFT JOIN messages q ON q.id = m.reply_to
     LEFT JOIN users qs ON qs.id = q.sender_id
-    LEFT JOIN users ks ON ks.id = m.kept_by";
+    LEFT JOIN users ks ON ks.id = m.kept_by
+    LEFT JOIN users ps ON ps.id = m.pinned_by";
 
 #[derive(sqlx::FromRow)]
 pub(super) struct MessageRow {
@@ -39,6 +41,8 @@ pub(super) struct MessageRow {
     fade_at: Option<i64>,
     kept: bool,
     kept_by: Option<String>,
+    pinned: bool,
+    pinned_by: Option<String>,
 }
 
 impl From<MessageRow> for Message {
@@ -66,8 +70,20 @@ impl From<MessageRow> for Message {
             fade_at: row.fade_at,
             kept: row.kept,
             kept_by: row.kept_by,
+            pinned: row.pinned,
+            pinned_by: row.pinned_by,
+            poll: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaKind {
+    Photos,
+    Files,
+    Voice,
+    Links,
 }
 
 /// Where a message lives and who wrote it, for permission checks.
@@ -164,21 +180,126 @@ impl Db {
         Ok(())
     }
 
-    /// The text is erased, not just hidden, and it leaves the Kept shelf.
+    /// The text is erased, not just hidden; it leaves the Kept shelf and the
+    /// pins, and takes its reactions, mentions and poll with it.
     pub async fn delete_message(&self, id: i64) -> sqlx::Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "UPDATE messages SET body = '', deleted_at = now(), kept_at = NULL, kept_by = NULL
+            "UPDATE messages SET body = '', deleted_at = now(), kept_at = NULL, kept_by = NULL,
+                    pinned_at = NULL, pinned_by = NULL
              WHERE id = $1",
         )
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("DELETE FROM message_reactions WHERE message_id = $1")
-            .bind(id)
+        for table in ["message_reactions", "message_mentions", "polls"] {
+            sqlx::query(&format!("DELETE FROM {table} WHERE message_id = $1"))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await
+    }
+
+    /// Pins (`by` set) or unpins a message.
+    pub async fn set_pinned(&self, id: i64, by: Option<i64>) -> sqlx::Result<()> {
+        sqlx::query(
+            "UPDATE messages
+             SET pinned_at = CASE WHEN $2::BIGINT IS NULL THEN NULL ELSE now() END, pinned_by = $2
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(by)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn pin_count(&self, conversation_id: i64) -> sqlx::Result<i64> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM messages WHERE conversation_id = $1 AND pinned_at IS NOT NULL",
+        )
+        .bind(conversation_id)
+        .fetch_one(&self.pool)
+        .await
+    }
+
+    /// Replaces who a message mentions.
+    pub async fn set_mentions(&self, message_id: i64, users: &[i64]) -> sqlx::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM message_mentions WHERE message_id = $1")
+            .bind(message_id)
             .execute(&mut *tx)
             .await?;
+        if !users.is_empty() {
+            sqlx::query(
+                "INSERT INTO message_mentions (message_id, user_id)
+                 SELECT $1, unnest($2::BIGINT[]) ON CONFLICT DO NOTHING",
+            )
+            .bind(message_id)
+            .bind(users)
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await
+    }
+
+    pub async fn is_group(&self, conversation_id: i64) -> sqlx::Result<bool> {
+        let kind: Option<String> =
+            sqlx::query_scalar("SELECT kind FROM conversations WHERE id = $1")
+                .bind(conversation_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(kind.as_deref() == Some("group"))
+    }
+
+    /// Ids and names of a conversation's members.
+    pub async fn member_names(&self, conversation_id: i64) -> sqlx::Result<Vec<(i64, String)>> {
+        sqlx::query_as(
+            "SELECT u.id, u.username FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+             WHERE cm.conversation_id = $1",
+        )
+        .bind(conversation_id)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Messages carrying one kind of media, newest first, below `before`.
+    pub async fn media(
+        &self,
+        conversation_id: i64,
+        kind: MediaKind,
+        before: Option<i64>,
+        limit: u32,
+    ) -> sqlx::Result<Vec<Message>> {
+        let filter = match kind {
+            MediaKind::Photos => {
+                "EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.has_thumb)"
+            }
+            MediaKind::Files => {
+                "EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id
+                         AND NOT a.has_thumb AND a.duration_ms IS NULL)"
+            }
+            MediaKind::Voice => {
+                "EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id
+                         AND a.duration_ms IS NOT NULL)"
+            }
+            MediaKind::Links => "m.body ~* 'https?://'",
+        };
+        let rows: Vec<MessageRow> = sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages m {MESSAGE_JOINS}
+             WHERE m.conversation_id = $1 AND m.id < $2 AND m.deleted_at IS NULL AND {filter}
+             ORDER BY m.id DESC
+             LIMIT $3"
+        ))
+        .bind(conversation_id)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        let mut messages: Vec<Message> = rows.into_iter().map(Message::from).collect();
+        self.decorate(&mut messages).await?;
+        Ok(messages)
     }
 
     /// Messages in a conversation with id below `before`, oldest first.

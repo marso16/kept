@@ -1,9 +1,10 @@
-//! Calm mode: quiet hours, pausing notifications, a break-through list, and
-//! a summary of what arrived once it is no longer quiet.
+//! Calm mode: quiet hours, pausing notifications, a break-through list, a
+//! summary of what arrived once it is no longer quiet, and an optional daily
+//! digest that replaces per-message notifications.
 
-use chrono::{DateTime, Timelike};
+use chrono::{DateTime, NaiveTime, TimeZone, Timelike};
 use chrono_tz::Tz;
-use proto::{CalmSettings, QuietHours};
+use proto::{CalmSettings, DigestSettings, QuietHours};
 
 use crate::AppState;
 use crate::conversations::announce;
@@ -57,7 +58,55 @@ pub async fn settings(state: &AppState, me: &User) -> Result<CalmSettings, AppEr
         paused_until: q.quiet_until.filter(|&until| until > now),
         quiet_now: is_quiet(&q, now),
         break_through: state.db.break_through_names(me.id).await?,
+        digest_enabled: q.digest_enabled,
+        digest_time: format_hhmm(q.digest_time),
+        mentions_break_through: q.mentions_break_through,
     })
+}
+
+pub async fn set_digest(
+    state: &AppState,
+    me: &User,
+    digest: &DigestSettings,
+) -> Result<CalmSettings, AppError> {
+    let time = parse_hhmm(&digest.time)
+        .ok_or_else(|| AppError::BadRequest("times look like 18:00".into()))?;
+    let timezone = digest.timezone.as_deref().filter(|tz| !tz.is_empty());
+    if timezone.is_some_and(|tz| tz.parse::<Tz>().is_err()) {
+        return Err(AppError::BadRequest("unknown timezone".into()));
+    }
+    state
+        .db
+        .set_digest(me.id, digest.enabled, time, timezone)
+        .await?;
+    settings(state, me).await
+}
+
+pub async fn set_mentions(state: &AppState, me: &User, on: bool) -> Result<CalmSettings, AppError> {
+    state.db.set_mentions_break_through(me.id, on).await?;
+    settings(state, me).await
+}
+
+/// When today's digest is due (Unix ms), if it has not been sent since.
+pub fn digest_due(q: &QuietRow, now_ms: i64) -> Option<i64> {
+    if !q.digest_enabled {
+        return None;
+    }
+    let tz: Tz = q.timezone.parse().unwrap_or(Tz::UTC);
+    let now = DateTime::from_timestamp_millis(now_ms)?.with_timezone(&tz);
+    let time =
+        NaiveTime::from_hms_opt((q.digest_time / 60) as u32, (q.digest_time % 60) as u32, 0)?;
+    // On a clock change the time may not exist; then it is due an hour later.
+    let local = now.date_naive().and_time(time);
+    let moment = tz
+        .from_local_datetime(&local)
+        .earliest()
+        .or_else(|| {
+            tz.from_local_datetime(&(local + chrono::Duration::hours(1)))
+                .earliest()
+        })?
+        .timestamp_millis();
+    (now_ms >= moment && q.digest_sent_at.is_none_or(|sent| sent < moment)).then_some(moment)
 }
 
 pub async fn set_quiet_hours(
@@ -115,13 +164,24 @@ pub async fn set_receipts(state: &AppState, me: &User, show: bool) -> Result<(),
     Ok(())
 }
 
-/// Of `recipients`, those to notify now. The others are quiet: their
-/// notification is held back and counted for the summary.
+/// What a notification is for: digests hold messages, never calls.
+#[derive(Clone, Copy)]
+pub enum Ping<'a> {
+    /// `mentioned` may break through quiet, for those who allow it.
+    Message {
+        mentioned: &'a [i64],
+    },
+    Call,
+}
+
+/// Of `recipients`, those to notify now. The others are quiet (or waiting for
+/// their digest): their notification is held back and counted for the summary.
 pub async fn filter_push(
     state: &AppState,
     recipients: &[i64],
     sender: i64,
     conversation_id: i64,
+    ping: Ping<'_>,
 ) -> Vec<i64> {
     let rows = match state.db.quiet_for(recipients, sender).await {
         Ok(rows) => rows,
@@ -133,7 +193,14 @@ pub async fn filter_push(
     let now = now_millis();
     let mut notify_now = Vec::new();
     for q in rows {
-        if q.breaks_through || !is_quiet(&q, now) {
+        let (held, mention) = match ping {
+            Ping::Message { mentioned } => (
+                is_quiet(&q, now) || q.digest_enabled,
+                q.mentions_break_through && mentioned.contains(&q.user_id),
+            ),
+            Ping::Call => (is_quiet(&q, now), false),
+        };
+        if q.breaks_through || mention || !held {
             notify_now.push(q.user_id);
         } else if let Err(e) = state.db.record_missed(q.user_id, conversation_id).await {
             tracing::warn!("holding back a notification: {e}");
@@ -151,6 +218,7 @@ pub async fn quiet_now(state: &AppState, user_id: i64) -> bool {
 }
 
 /// For users no longer quiet: one notification summing up what they missed.
+/// With the digest on, that waits for the digest time instead.
 pub async fn send_summaries(state: &AppState) {
     let users = match state.db.users_with_missed().await {
         Ok(users) => users,
@@ -167,24 +235,54 @@ pub async fn send_summaries(state: &AppState) {
         if is_quiet(&q, now) {
             continue;
         }
+        let digest = q.digest_enabled;
+        if digest && digest_due(&q, now).is_none() {
+            continue;
+        }
         let Ok(counts) = state.db.take_missed(user_id).await else {
             continue;
         };
-        let messages: i32 = counts.iter().sum();
+        let messages: i32 = counts.iter().map(|(_, n)| n).sum();
         if messages == 0 {
             continue;
         }
         let chats = counts.len();
+        let mut body = format!(
+            "{messages} {} in {chats} {}",
+            if messages == 1 { "message" } else { "messages" },
+            if chats == 1 { "chat" } else { "chats" }
+        );
+        // Busiest chats first, by name.
+        let mut counts = counts;
+        counts.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+        let ids: Vec<i64> = counts.iter().map(|&(id, _)| id).collect();
+        if let Ok(names) = state.db.chat_names(user_id, &ids).await {
+            let named: Vec<&str> = ids
+                .iter()
+                .filter_map(|id| names.iter().find(|(c, _)| c == id).map(|(_, n)| n.as_str()))
+                .take(4)
+                .collect();
+            if !named.is_empty() {
+                body.push_str(": ");
+                body.push_str(&named.join(", "));
+                if chats > named.len() {
+                    body.push_str(" and more");
+                }
+            }
+        }
+        if digest && let Err(e) = state.db.mark_digest_sent(user_id).await {
+            tracing::warn!("marking the digest sent: {e}");
+        }
         push::notify(
             state,
             vec![user_id],
             Notification {
-                title: "While you were quiet".into(),
-                body: format!(
-                    "{messages} {} in {chats} {}",
-                    if messages == 1 { "message" } else { "messages" },
-                    if chats == 1 { "chat" } else { "chats" }
-                ),
+                title: if digest {
+                    "Your daily digest".into()
+                } else {
+                    "While you were quiet".into()
+                },
+                body,
                 tag: "quiet-summary".into(),
                 url: "/".into(),
             },
@@ -205,6 +303,10 @@ mod tests {
             timezone: tz.into(),
             quiet_until: None,
             breaks_through: false,
+            digest_enabled: false,
+            digest_time: 1080,
+            digest_sent_at: None,
+            mentions_break_through: false,
         }
     }
 
@@ -238,6 +340,27 @@ mod tests {
         let q = quiet("22:00", "07:00", "Asia/Beirut");
         assert!(is_quiet(&q, utc("2026-10-23T20:30:00Z")));
         assert!(!is_quiet(&q, utc("2026-10-23T12:00:00Z")));
+    }
+
+    #[test]
+    fn the_digest_is_due_once_a_day_after_its_time() {
+        // 18:00 in Beirut is 15:00 UTC in October.
+        let mut q = quiet("22:00", "07:00", "Asia/Beirut");
+        q.digest_enabled = true;
+        let moment = utc("2026-10-24T15:00:00Z");
+        assert_eq!(digest_due(&q, utc("2026-10-24T14:59:00Z")), None);
+        assert_eq!(digest_due(&q, utc("2026-10-24T15:01:00Z")), Some(moment));
+        q.digest_sent_at = Some(utc("2026-10-24T15:01:00Z"));
+        assert_eq!(digest_due(&q, utc("2026-10-24T18:00:00Z")), None);
+        // The next day it is due again, at 18:00 local even though the clocks
+        // went back overnight (Beirut is UTC+2 from October 25).
+        assert_eq!(digest_due(&q, utc("2026-10-25T15:30:00Z")), None);
+        assert_eq!(
+            digest_due(&q, utc("2026-10-25T16:30:00Z")),
+            Some(utc("2026-10-25T16:00:00Z"))
+        );
+        q.digest_enabled = false;
+        assert_eq!(digest_due(&q, utc("2026-10-25T16:30:00Z")), None);
     }
 
     #[test]

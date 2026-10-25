@@ -2,15 +2,17 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use proto::{
-    AddMember, Conversation, CreateGroup, EditRequest, Message, OpenDirect, ReactRequest,
-    ReadRequest, RenameGroup, SendRequest, SetFade,
+    AddMember, Conversation, CreateGroup, EditRequest, Message, NewItem, NewPoll, OpenDirect,
+    ReactRequest, ReadRequest, RenameGroup, ScheduleRequest, ScheduledMessage, SendRequest,
+    SetDone, SetFade, Vote,
 };
 use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::AuthUser;
+use crate::db::MediaKind;
 use crate::error::AppError;
-use crate::{chat, conversations, fade};
+use crate::{chat, conversations, fade, polls, scheduled};
 
 pub async fn list(
     State(state): State<AppState>,
@@ -192,4 +194,149 @@ pub async fn unkeep(
     Path(id): Path<i64>,
 ) -> Result<Json<Message>, AppError> {
     Ok(Json(fade::keep(&state, &auth.user, id, false).await?))
+}
+
+pub async fn pin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(chat::pin(&state, &auth.user, id, true).await?))
+}
+
+pub async fn unpin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(chat::pin(&state, &auth.user, id, false).await?))
+}
+
+#[derive(Deserialize)]
+pub struct MediaParams {
+    kind: MediaKind,
+    before: Option<i64>,
+}
+
+/// Messages with photos, files, voice messages or links, newest first.
+pub async fn media(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Query(params): Query<MediaParams>,
+) -> Result<Json<Vec<Message>>, AppError> {
+    conversations::membership(&state, &auth.user, id).await?;
+    Ok(Json(
+        state.db.media(id, params.kind, params.before, 60).await?,
+    ))
+}
+
+pub async fn create_poll(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<NewPoll>,
+) -> Result<(StatusCode, Json<Message>), AppError> {
+    let message = polls::create(&state, &auth.user, id, &req).await?;
+    Ok((StatusCode::CREATED, Json(message)))
+}
+
+pub async fn vote(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<Vote>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(polls::vote(&state, &auth.user, id, &req.items).await?))
+}
+
+pub async fn close_poll(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(polls::close(&state, &auth.user, id).await?))
+}
+
+pub async fn add_item(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<NewItem>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(
+        polls::add_item(&state, &auth.user, id, &req.text).await?,
+    ))
+}
+
+pub async fn set_done(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<SetDone>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(
+        polls::set_done(&state, &auth.user, id, req.done).await?,
+    ))
+}
+
+pub async fn remove_item(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(polls::remove_item(&state, &auth.user, id).await?))
+}
+
+/// My messages waiting to be sent in this chat.
+pub async fn scheduled(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<ScheduledMessage>>, AppError> {
+    Ok(Json(scheduled::list(&state, &auth.user, id).await?))
+}
+
+pub async fn schedule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<ScheduleRequest>,
+) -> Result<(StatusCode, Json<Vec<ScheduledMessage>>), AppError> {
+    let list = scheduled::schedule(&state, &auth.user, id, &req).await?;
+    Ok((StatusCode::CREATED, Json(list)))
+}
+
+#[derive(Deserialize)]
+pub struct Reschedule {
+    send_at: i64,
+}
+
+pub async fn reschedule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<Reschedule>,
+) -> Result<Json<Vec<ScheduledMessage>>, AppError> {
+    Ok(Json(
+        scheduled::reschedule(&state, &auth.user, id, req.send_at).await?,
+    ))
+}
+
+pub async fn cancel_scheduled(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, AppError> {
+    scheduled::cancel(&state, &auth.user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn send_scheduled_now(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, AppError> {
+    scheduled::send_now(&state, &auth.user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

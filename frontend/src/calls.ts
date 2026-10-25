@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import type { CallEndReason, IceServer, ServerEvent } from "./types";
 import { micError } from "./voice";
+import { inGroupCall } from "./groupcall";
 
 export type CallPhase = "outgoing" | "incoming" | "connecting" | "active";
 
@@ -59,6 +60,9 @@ const listeners = new Set<() => void>();
 
 /** Read through a function so TypeScript does not assume it is unchanged after an await. */
 const current = (): CallState | null => call;
+
+/** In a one-to-one call (ringing included). */
+export const inCall = () => call !== null;
 
 function setCall(next: CallState | null) {
   call = next;
@@ -111,14 +115,14 @@ if (remote) remote.autoplay = true;
 
 let iceCache: { servers: IceServer[]; until: number } | null = null;
 
-async function iceServers(): Promise<IceServer[]> {
+export async function iceServers(): Promise<IceServer[]> {
   if (iceCache && iceCache.until > Date.now()) return iceCache.servers;
   const { ice_servers } = await api.iceServers();
   iceCache = { servers: ice_servers, until: Date.now() + 10 * 60 * 1000 };
   return ice_servers;
 }
 
-async function microphone(): Promise<MediaStream> {
+export async function microphone(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
     throw new Error("This browser cannot make calls here. Calls need HTTPS.");
   }
@@ -127,7 +131,7 @@ async function microphone(): Promise<MediaStream> {
   });
 }
 
-function cameraError(e: unknown): string {
+export function cameraError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
   if (name === "NotAllowedError") {
     return e instanceof DOMException && /system/i.test(e.message)
@@ -202,11 +206,21 @@ function claimVideo() {
   videoSender = slot.sender;
 }
 
-async function openCamera(facing: CallState["facing"]): Promise<MediaStreamTrack> {
+/** A camera track, front ("user") or back ("environment"). */
+export async function getCamera(facing: CallState["facing"], width = 1280): Promise<MediaStreamTrack> {
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { facingMode: facing, width: { ideal: width }, height: { ideal: Math.round((width * 9) / 16) } },
   });
-  const track = stream.getVideoTracks()[0];
+  return stream.getVideoTracks()[0];
+}
+
+/** How many cameras this device has, to decide whether flipping makes sense. */
+export async function cameraCount(): Promise<number> {
+  return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput").length;
+}
+
+async function openCamera(facing: CallState["facing"]): Promise<MediaStreamTrack> {
+  const track = await getCamera(facing);
   // Unplugged, or permission taken back.
   track.onended = () => {
     if (cameraTrack === track) void cameraOff();
@@ -224,8 +238,7 @@ async function cameraOn(): Promise<void> {
   }
   cameraTrack = track;
   await videoSender.replaceTrack(track);
-  const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-  patch({ camera: true, preview: new MediaStream([track]), canFlip: cameras.length > 1 });
+  patch({ camera: true, preview: new MediaStream([track]), canFlip: (await cameraCount()) > 1 });
   sendState();
 }
 
@@ -263,7 +276,7 @@ function cleanup() {
 // ---------- actions ----------
 
 export async function startCall(conversationId: number, peer: string, video = false) {
-  if (call) {
+  if (call || inGroupCall()) {
     notify("You are already in a call.");
     return;
   }

@@ -8,10 +8,13 @@ import type {
   IceServer,
   InviteLink,
   InvitePreview,
+  MediaKind,
   Message,
+  Poll,
   Profile,
   ReportView,
   RequestResult,
+  ScheduledMessage,
   Voice,
 } from "./types";
 
@@ -102,7 +105,39 @@ export function uploadFile(conversationId: number, file: File, onProgress: (frac
   return { promise, abort: () => xhr.abort() };
 }
 
+/** Sends a picture as the raw request body. */
+async function putImage<T>(path: string, file: File): Promise<T> {
+  const res = await fetch(path, {
+    method: "PUT",
+    headers: {
+      "Content-Type": file.type || "application/octet-stream",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+  });
+  if (res.status === 401 && token) {
+    onUnauthorized();
+    throw new ApiError(401, "Your session ended. Please sign in again.");
+  }
+  if (res.status === 413) throw new ApiError(413, "That picture is too large (10 MB at most).");
+  if (!res.ok) {
+    let message = `Upload failed (${res.status})`;
+    try {
+      message = (await res.json()).error ?? message;
+    } catch {
+      // Not JSON; keep the generic message.
+    }
+    throw new ApiError(res.status, message);
+  }
+  return (await res.json()) as T;
+}
+
 export const api = {
+  setAvatar: (file: File) => putImage<Profile>("/api/me/avatar", file),
+  removeAvatar: () => request<Profile>("DELETE", "/api/me/avatar"),
+  setGroupAvatar: (id: number, file: File) => putImage<Conversation>(`/api/conversations/${id}/avatar`, file),
+  removeGroupAvatar: (id: number) => request<Conversation>("DELETE", `/api/conversations/${id}/avatar`),
+
   register: (username: string, password: string) =>
     request<AuthResponse>("POST", "/api/register", { username, password }),
   login: (username: string, password: string) => request<AuthResponse>("POST", "/api/login", { username, password }),
@@ -179,6 +214,28 @@ export const api = {
       "GET",
       `/api/search?q=${enc(q)}${conversation ? `&conversation=${conversation}` : ""}${before ? `&before=${before}` : ""}`,
     ),
+  pin: (id: number) => request<Message>("PUT", `/api/message/${id}/pin`),
+  unpin: (id: number) => request<Message>("DELETE", `/api/message/${id}/pin`),
+  media: (id: number, kind: MediaKind, before?: number) =>
+    request<Message[]>("GET", `/api/conversations/${id}/media?kind=${kind}${before ? `&before=${before}` : ""}`),
+  createPoll: (id: number, poll: { kind: Poll["kind"]; question: string; items: string[]; multiple: boolean }) =>
+    request<Message>("POST", `/api/conversations/${id}/polls`, poll),
+  vote: (pollId: number, items: number[]) => request<Message>("PUT", `/api/polls/${pollId}/vote`, { items }),
+  closePoll: (pollId: number) => request<Message>("POST", `/api/polls/${pollId}/close`),
+  addItem: (pollId: number, text: string) => request<Message>("POST", `/api/polls/${pollId}/items`, { text }),
+  setDone: (itemId: number, done: boolean) => request<Message>("PUT", `/api/poll-items/${itemId}`, { done }),
+  removeItem: (itemId: number) => request<Message>("DELETE", `/api/poll-items/${itemId}`),
+  scheduled: (id: number) => request<ScheduledMessage[]>("GET", `/api/conversations/${id}/scheduled`),
+  schedule: (id: number, body: string, sendAt: number, replyTo?: number) =>
+    request<ScheduledMessage[]>("POST", `/api/conversations/${id}/scheduled`, {
+      body,
+      send_at: sendAt,
+      reply_to: replyTo ?? null,
+    }),
+  reschedule: (id: number, sendAt: number) =>
+    request<ScheduledMessage[]>("PUT", `/api/scheduled/${id}`, { send_at: sendAt }),
+  cancelScheduled: (id: number) => request<void>("DELETE", `/api/scheduled/${id}`),
+  sendScheduledNow: (id: number) => request<void>("POST", `/api/scheduled/${id}/send`),
   edit: (id: number, body: string) => request<Message>("PATCH", `/api/message/${id}`, { body }),
   deleteMessage: (id: number) => request<Message>("DELETE", `/api/message/${id}`),
   setPresence: (show: boolean) => request<void>("PUT", "/api/me/presence", { show }),
@@ -187,6 +244,10 @@ export const api = {
   setQuietHours: (hours: { enabled: boolean; start: string; end: string; timezone: string }) =>
     request<CalmSettings>("PUT", "/api/me/calm/quiet-hours", hours),
   pause: (minutes: number) => request<CalmSettings>("POST", "/api/me/calm/pause", { minutes }),
+  setDigest: (enabled: boolean, time: string, timezone: string) =>
+    request<CalmSettings>("PUT", "/api/me/calm/digest", { enabled, time, timezone }),
+  setMentionsBreakThrough: (on: boolean) =>
+    request<CalmSettings>("PUT", "/api/me/calm/mentions", { break_through: on }),
   addBreakThrough: (user: string) => request<CalmSettings>("PUT", `/api/me/calm/break-through/${enc(user)}`),
   removeBreakThrough: (user: string) => request<CalmSettings>("DELETE", `/api/me/calm/break-through/${enc(user)}`),
 };

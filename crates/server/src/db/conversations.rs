@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use proto::{Conversation, ConversationKind, Member, Message, Role};
+use proto::{Conversation, ConversationKind, Member, Message, ReplyPreview, Role};
 
 use super::messages::{MESSAGE_COLUMNS, MESSAGE_JOINS, MessageRow};
 use super::{Db, User};
@@ -36,8 +36,10 @@ struct SummaryRow {
     created_at: i64,
     last_id: Option<i64>,
     unread: i64,
+    unread_mentions: i64,
     fade_after_secs: Option<i32>,
     fade_set_by: Option<String>,
+    avatar: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -47,6 +49,7 @@ struct MemberRow {
     role: String,
     last_read_id: i64,
     shows_receipts: bool,
+    avatar: Option<i64>,
 }
 
 impl Db {
@@ -206,11 +209,15 @@ impl Db {
     ) -> sqlx::Result<Vec<Conversation>> {
         let rows: Vec<SummaryRow> = sqlx::query_as(
             "SELECT c.id, c.kind, c.title, c.fade_after_secs, fb.username AS fade_set_by,
+                    (extract(epoch FROM c.avatar_at) * 1000)::BIGINT AS avatar,
                     (extract(epoch FROM c.created_at) * 1000)::BIGINT AS created_at,
                     (SELECT MAX(id) FROM messages WHERE conversation_id = c.id) AS last_id,
                     (SELECT count(*) FROM messages x
                      WHERE x.conversation_id = c.id AND x.sender_id <> $1
-                       AND x.deleted_at IS NULL AND x.id > me.last_read_id) AS unread
+                       AND x.deleted_at IS NULL AND x.id > me.last_read_id) AS unread,
+                    (SELECT count(*) FROM message_mentions mm JOIN messages x ON x.id = mm.message_id
+                     WHERE mm.user_id = $1 AND x.conversation_id = c.id
+                       AND x.deleted_at IS NULL AND x.id > me.last_read_id) AS unread_mentions
              FROM conversation_members me
              JOIN conversations c ON c.id = me.conversation_id
              LEFT JOIN users fb ON fb.id = c.fade_set_by
@@ -227,7 +234,8 @@ impl Db {
         let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
         let member_rows: Vec<MemberRow> = sqlx::query_as(
             "SELECT cm.conversation_id, u.username, cm.role, cm.last_read_id,
-                    u.show_read_receipts AS shows_receipts
+                    u.show_read_receipts AS shows_receipts,
+                    (extract(epoch FROM u.avatar_at) * 1000)::BIGINT AS avatar
              FROM conversation_members cm JOIN users u ON u.id = cm.user_id
              WHERE cm.conversation_id = ANY($1)
              ORDER BY cm.joined_at, lower(u.username)",
@@ -246,6 +254,26 @@ impl Db {
                 role: role(&m.role),
                 last_read_id: if shares { m.last_read_id } else { 0 },
                 shares_receipts: shares,
+                avatar: m.avatar,
+            });
+        }
+
+        let pin_rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
+            "SELECT m.conversation_id, m.id, s.username, left(m.body, 160)
+             FROM messages m JOIN users s ON s.id = m.sender_id
+             WHERE m.conversation_id = ANY($1) AND m.pinned_at IS NOT NULL
+             ORDER BY m.pinned_at DESC",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut pins: HashMap<i64, Vec<ReplyPreview>> = HashMap::new();
+        for (conversation_id, id, from, body) in pin_rows {
+            pins.entry(conversation_id).or_default().push(ReplyPreview {
+                id,
+                from,
+                body,
+                deleted: false,
             });
         }
 
@@ -270,6 +298,9 @@ impl Db {
                 members: members.remove(&row.id).unwrap_or_default(),
                 last_message: row.last_id.and_then(|id| last.remove(&id)),
                 unread: row.unread,
+                unread_mentions: row.unread_mentions,
+                avatar: row.avatar,
+                pinned: pins.remove(&row.id).unwrap_or_default(),
                 created_at: row.created_at,
                 fade_after_secs: row.fade_after_secs,
                 fade_set_by: row.fade_set_by,

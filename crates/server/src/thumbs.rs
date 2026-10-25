@@ -39,6 +39,67 @@ const MAX_ALLOC: u64 = 256 * 1024 * 1024;
 /// thumbnail, turned upright using the photo's orientation tag. Limits stop
 /// tiny files that expand to huge images ("image bombs").
 pub fn inspect(bytes: &[u8]) -> Option<Image> {
+    let decoded = decode(bytes)?;
+    let mut thumb = decoded.small.thumbnail(THUMB_SIDE, THUMB_SIDE);
+    thumb.apply_orientation(decoded.orientation);
+
+    let mut thumb_jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut thumb_jpeg, 82)
+        .encode_image(&flatten_on_white(&thumb))
+        .ok()?;
+    // Report the size as people see it: a sideways-stored photo swaps sides.
+    let (width, height) = if turns_sideways(decoded.orientation) {
+        (decoded.height, decoded.width)
+    } else {
+        (decoded.width, decoded.height)
+    };
+    Some(Image {
+        mime: decoded.mime,
+        width,
+        height,
+        thumb_jpeg,
+    })
+}
+
+/// Side of a profile picture, in pixels.
+const AVATAR_SIDE: u32 = 256;
+
+/// A profile picture: the middle square of the image, upright, as a small JPEG.
+pub fn avatar(bytes: &[u8]) -> Option<Vec<u8>> {
+    let decoded = decode(bytes)?;
+    let mut image = decoded.small;
+    image.apply_orientation(decoded.orientation);
+    let side = image.width().min(image.height());
+    let square = image.crop_imm(
+        (image.width() - side) / 2,
+        (image.height() - side) / 2,
+        side,
+        side,
+    );
+    let small = square.resize_exact(
+        AVATAR_SIDE.min(side),
+        AVATAR_SIDE.min(side),
+        image::imageops::FilterType::Lanczos3,
+    );
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg, 85)
+        .encode_image(&flatten_on_white(&small))
+        .ok()?;
+    Some(jpeg)
+}
+
+/// An image decoded small enough to work with, and how to turn it upright.
+struct Decoded {
+    mime: &'static str,
+    /// The stored size, before turning.
+    width: u32,
+    height: u32,
+    orientation: Orientation,
+    /// Not turned yet: turning is cheaper once it is shrunk.
+    small: DynamicImage,
+}
+
+fn decode(bytes: &[u8]) -> Option<Decoded> {
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -74,24 +135,12 @@ pub fn inspect(bytes: &[u8]) -> Option<Image> {
         decoder.set_limits(limits).ok()?;
         DynamicImage::from_decoder(decoder).ok()?
     };
-    let mut thumb = small.thumbnail(THUMB_SIDE, THUMB_SIDE);
-    thumb.apply_orientation(orientation);
-
-    let mut thumb_jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut thumb_jpeg, 82)
-        .encode_image(&flatten_on_white(&thumb))
-        .ok()?;
-    // Report the size as people see it: a sideways-stored photo swaps sides.
-    let (width, height) = if turns_sideways(orientation) {
-        (height, width)
-    } else {
-        (width, height)
-    };
-    Some(Image {
+    Some(Decoded {
         mime,
         width,
         height,
-        thumb_jpeg,
+        orientation,
+        small,
     })
 }
 
@@ -180,6 +229,14 @@ mod tests {
         let thumb = image::load_from_memory(&image.thumb_jpeg).unwrap();
         assert_eq!(thumb.width(), THUMB_SIDE);
         assert!(thumb.height() < THUMB_SIDE);
+    }
+
+    #[test]
+    fn avatars_are_small_squares() {
+        let jpeg = avatar(&jpeg(1200, 800)).unwrap();
+        let image = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((image.width(), image.height()), (AVATAR_SIDE, AVATAR_SIDE));
+        assert!(avatar(b"not an image").is_none());
     }
 
     #[test]

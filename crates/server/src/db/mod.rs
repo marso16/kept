@@ -1,14 +1,17 @@
 mod account;
 mod attachments;
+mod avatars;
 mod calm;
 mod consent;
 mod contacts;
 mod conversations;
 mod fade;
 mod messages;
+mod polls;
 mod push;
 mod reactions;
 mod reports;
+mod scheduled;
 mod search;
 mod sessions;
 mod users;
@@ -45,12 +48,15 @@ impl Db {
 
 pub use account::AccountFootprint;
 pub use attachments::{FileKeys, NewAttachment, StoredFile};
+pub use avatars::AvatarImage;
 pub use calm::QuietRow;
 pub use contacts::ContactRow;
 pub use conversations::Membership;
 pub use fade::Faded;
-pub use messages::MessageMeta;
+pub use messages::{MediaKind, MessageMeta};
+pub use polls::PollMeta;
 pub use push::PushTarget;
+pub use scheduled::DueMessage;
 
 pub fn now_millis() -> i64 {
     std::time::SystemTime::now()
