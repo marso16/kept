@@ -9,9 +9,18 @@ async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
 
     // `server gen-vapid` prints a new key for push notifications and exits.
-    if std::env::args().nth(1).as_deref() == Some("gen-vapid") {
-        println!("VAPID_PRIVATE_KEY={}", push::generate_key());
-        return Ok(());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["gen-vapid"] => {
+            println!("VAPID_PRIVATE_KEY={}", push::generate_key());
+            return Ok(());
+        }
+        // Database backups (see deploy/backup.sh and the Makefile).
+        ["backup-upload", file] => return server::backup::upload(file).await,
+        ["backup-list"] => return server::backup::list().await,
+        ["backup-download", name, dest] => return server::backup::download(name, dest).await,
+        _ => {}
     }
 
     // Only nginx (on this machine) talks to the server; it handles HTTPS for

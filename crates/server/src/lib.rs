@@ -1,6 +1,7 @@
 pub mod account;
 pub mod attachments;
 pub mod auth;
+pub mod backup;
 pub mod calls;
 pub mod calm;
 pub mod chat;

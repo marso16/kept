@@ -80,6 +80,16 @@ impl Storage {
         Ok(response.bytes)
     }
 
+    /// Every object whose key starts with `prefix`, as (key, size in bytes).
+    pub async fn list(&self, prefix: &str) -> anyhow::Result<Vec<(String, u64)>> {
+        let pages = self.bucket.list(prefix.to_owned(), None).await?;
+        Ok(pages
+            .into_iter()
+            .flat_map(|page| page.contents)
+            .map(|object| (object.key, object.size))
+            .collect())
+    }
+
     /// Deleting something already gone is fine.
     pub async fn delete(&self, key: &str) -> anyhow::Result<()> {
         let response = self.bucket.delete_object(key).await?;
