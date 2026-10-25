@@ -11,6 +11,9 @@ import "./styles/auth.css";
 import "./styles/shell.css";
 import "./styles/chat.css";
 import { App } from "./App";
+import { setUpPlatform } from "./platform";
+
+setUpPlatform();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

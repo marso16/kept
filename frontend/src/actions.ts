@@ -3,6 +3,7 @@
 import { ApiError, api, fetchBlob, setToken, setUnauthorizedHandler } from "./api";
 import { clearFiles } from "./files";
 import { disablePush, registerServiceWorker } from "./push";
+import { resetAppPush } from "./apppush";
 import { openSocket } from "./socket";
 import { clearVoice } from "./voice";
 import { clearAvatars } from "./avatars";
@@ -97,6 +98,7 @@ export function signOut(callServer = true) {
   typingSent = {};
   endCalls();
   endGroupCall();
+  resetAppPush();
   clearFiles();
   clearVoice();
   clearAvatars();

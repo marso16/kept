@@ -17,6 +17,7 @@ import type {
   ScheduledMessage,
   Voice,
 } from "./types";
+import { serverUrl } from "./platform";
 
 export class ApiError extends Error {
   constructor(
@@ -43,7 +44,7 @@ async function request<T>(method: string, path: string, body?: unknown, as = tok
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (as) headers.Authorization = `Bearer ${as}`;
-  const res = await fetch(path, {
+  const res = await fetch(serverUrl(path), {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -68,7 +69,7 @@ const enc = encodeURIComponent;
 
 /** Downloads a protected file (with the session token) as a blob. */
 export async function fetchBlob(path: string): Promise<Blob> {
-  const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(serverUrl(path), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (res.status === 401 && token) {
     onUnauthorized();
     throw new ApiError(401, "Your session ended. Please sign in again.");
@@ -83,7 +84,7 @@ export function uploadFile(conversationId: number, file: File, onProgress: (frac
   let query = `name=${enc(file.name)}`;
   if (voice) query += `&voice_ms=${voice.duration_ms}&waveform=${voice.waveform.join(",")}`;
   const promise = new Promise<Attachment>((resolve, reject) => {
-    xhr.open("POST", `/api/conversations/${conversationId}/attachments?${query}`);
+    xhr.open("POST", serverUrl(`/api/conversations/${conversationId}/attachments?${query}`));
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
@@ -107,7 +108,7 @@ export function uploadFile(conversationId: number, file: File, onProgress: (frac
 
 /** Sends a picture as the raw request body. */
 async function putImage<T>(path: string, file: File): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(serverUrl(path), {
     method: "PUT",
     headers: {
       "Content-Type": file.type || "application/octet-stream",
@@ -144,7 +145,10 @@ export const api = {
   /** Signs out the given session (the current one may already be cleared). */
   logoutAs: (session: string) => request<void>("POST", "/api/logout", undefined, session),
 
-  pushInfo: () => request<{ public_key: string | null }>("GET", "/api/push"),
+  pushInfo: () => request<{ public_key: string | null; app?: boolean }>("GET", "/api/push"),
+  appPushSubscribe: (token: string, key: string) => request<void>("PUT", "/api/push/app", { token, key }),
+  appPushUnsubscribeAs: (session: string, token: string) =>
+    request<void>("DELETE", "/api/push/app", { token }, session),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
     request<void>("PUT", "/api/push/subscription", sub),
   pushUnsubscribeAs: (session: string, endpoint: string) =>

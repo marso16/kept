@@ -55,7 +55,7 @@ pub use conversations::Membership;
 pub use fade::Faded;
 pub use messages::{MediaKind, MessageMeta};
 pub use polls::PollMeta;
-pub use push::PushTarget;
+pub use push::{AppTarget, PushTarget};
 pub use scheduled::DueMessage;
 
 pub fn now_millis() -> i64 {

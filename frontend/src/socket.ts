@@ -1,4 +1,5 @@
 import type { ServerEvent } from "./types";
+import { socketUrl } from "./platform";
 
 interface Handlers {
   /**
@@ -38,8 +39,7 @@ export function openSocket(handlers: Handlers) {
       return;
     }
     if (closed) return;
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${proto}://${location.host}/ws?ticket=${encodeURIComponent(ticket)}`);
+    const socket = new WebSocket(socketUrl(`/ws?ticket=${encodeURIComponent(ticket)}`));
     ws = socket;
     socket.onmessage = (e) => {
       let event: ServerEvent;

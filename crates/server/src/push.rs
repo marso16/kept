@@ -1,5 +1,6 @@
-//! Web Push: notifications that reach a browser even when Kept is closed.
-//! Payloads are encrypted for the browser, so the push service cannot read them.
+//! Notifications that reach a device even when Kept is closed: Web Push for
+//! browsers, and Firebase for the Android app (see fcm.rs). Payloads are
+//! encrypted for each device, so neither push service can read them.
 
 use anyhow::{Context, anyhow, bail};
 use serde::Serialize;
@@ -140,14 +141,56 @@ impl Push {
 }
 
 /// Sends `note` to every device of `users` that turned notifications on, in
-/// the background. The service worker skips it if Kept is already on screen.
+/// the background. Browsers and the app skip it if Kept is already on screen.
 pub fn notify(state: &AppState, users: Vec<i64>, note: Notification) {
-    let Some(push) = state.push.clone() else {
-        return;
-    };
     if users.is_empty() {
         return;
     }
+    let payload = serde_json::to_vec(&note).expect("notification serializes");
+    notify_app(state, users.clone(), payload.clone());
+    notify_web(state, users, payload);
+}
+
+/// Sends `payload` (JSON) to the Android app devices of `users`, encrypted
+/// for each. The app shows messages, rings for calls, and stops ringing on
+/// a call's end.
+pub fn notify_app(state: &AppState, users: Vec<i64>, payload: Vec<u8>) {
+    if let Some(fcm) = state.fcm.clone() {
+        if users.is_empty() {
+            return;
+        }
+        let db = state.db.clone();
+        tokio::spawn(async move {
+            let devices = match db.app_targets(&users).await {
+                Ok(devices) => devices,
+                Err(e) => {
+                    tracing::warn!("loading app devices: {e}");
+                    return;
+                }
+            };
+            for device in devices {
+                match fcm.send(&device.token, &device.key, &payload).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        if let Err(e) = db.forget_app_token(&device.token).await {
+                            tracing::warn!("forgetting app device: {e}");
+                        }
+                    }
+                    Err(e) => tracing::warn!("app notification to user {}: {e:#}", device.user_id),
+                }
+            }
+        });
+    }
+}
+
+/// Sends `payload` (a serialized Notification) to the browsers of `users`.
+pub fn notify_web(state: &AppState, users: Vec<i64>, payload: Vec<u8>) {
+    if users.is_empty() {
+        return;
+    }
+    let Some(push) = state.push.clone() else {
+        return;
+    };
     let db = state.db.clone();
     tokio::spawn(async move {
         let targets = match db.push_targets(&users).await {
@@ -157,7 +200,6 @@ pub fn notify(state: &AppState, users: Vec<i64>, note: Notification) {
                 return;
             }
         };
-        let payload = serde_json::to_vec(&note).expect("notification serializes");
         for target in targets {
             match push.send(&target, &payload).await {
                 Ok(true) => {}

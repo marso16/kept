@@ -114,6 +114,9 @@ struct Call {
     offer: String,
     video: bool,
     answered: bool,
+    /// Lets the callee's phone decline from its ringing screen without
+    /// signing in (it travels only inside the encrypted call notification).
+    decline_secret: String,
 }
 
 impl Call {
@@ -197,6 +200,41 @@ fn ended(state: &AppState, call_id: &str, users: &[i64], reason: CallEndReason) 
     for &user in users {
         state.hub.send(user, &event);
     }
+    // A phone ringing for this call stops (browsers never see this one).
+    let stop = serde_json::json!({ "kind": "call_end", "call_id": call_id });
+    push::notify_app(state, users.to_vec(), stop.to_string().into_bytes());
+}
+
+fn random_secret() -> String {
+    use rand_core::{OsRng, RngCore};
+    let mut bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Declines a ringing call from the phone's ringing screen. The secret came
+/// in that phone's encrypted call notification, so no session is needed.
+pub fn decline_with_secret(state: &AppState, call_id: &str, secret: &str) -> Result<(), AppError> {
+    let call = state.calls.get(call_id).ok_or_else(not_found)?;
+    let matches = call.decline_secret.len() == secret.len()
+        && call
+            .decline_secret
+            .bytes()
+            .zip(secret.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0;
+    if !matches || call.answered {
+        return Err(not_found());
+    }
+    if let Some(call) = state.calls.take(call_id) {
+        ended(
+            state,
+            call_id,
+            &[call.caller, call.callee],
+            CallEndReason::Declined,
+        );
+    }
+    Ok(())
 }
 
 pub async fn start(
@@ -262,6 +300,7 @@ pub async fn start(
                 offer: sdp.to_owned(),
                 video,
                 answered: false,
+                decline_secret: random_secret(),
             },
         );
     }
@@ -284,21 +323,35 @@ pub async fn start(
         crate::calm::Ping::Call,
     )
     .await;
-    push::notify(
+    let browsers = Notification {
+        title: me.username.clone(),
+        body: if video {
+            "Incoming video call"
+        } else {
+            "Incoming voice call"
+        }
+        .into(),
+        tag: format!("call-{call_id}"),
+        url: format!("/?c={conversation_id}"),
+    };
+    push::notify_web(
         state,
-        ring,
-        Notification {
-            title: me.username.clone(),
-            body: if video {
-                "Incoming video call"
-            } else {
-                "Incoming voice call"
-            }
-            .into(),
-            tag: format!("call-{call_id}"),
-            url: format!("/?c={conversation_id}"),
-        },
+        ring.clone(),
+        serde_json::to_vec(&browsers).expect("notification serializes"),
     );
+    // The app rings full screen, with Accept and Decline.
+    if let Some(call) = state.calls.get(call_id) {
+        let ringing = serde_json::json!({
+            "kind": "call",
+            "call_id": call_id,
+            "from": me.username,
+            "video": video,
+            "conversation_id": conversation_id,
+            "url": format!("/?c={conversation_id}"),
+            "secret": call.decline_secret,
+        });
+        push::notify_app(state, ring, ringing.to_string().into_bytes());
+    }
 
     let state = state.clone();
     let call_id = call_id.to_owned();

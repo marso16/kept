@@ -1,5 +1,13 @@
 use super::Db;
 
+/// An Android app device and the key its notifications are encrypted with.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AppTarget {
+    pub user_id: i64,
+    pub token: String,
+    pub key: Vec<u8>,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PushTarget {
     pub user_id: i64,
@@ -61,6 +69,55 @@ impl Db {
         .bind(user_ids)
         .fetch_all(&self.pool)
         .await
+    }
+
+    /// An app device registering (again, or for another account) replaces
+    /// the old entry for its token.
+    pub async fn save_app_device(
+        &self,
+        user_id: i64,
+        session_hash: &str,
+        token: &str,
+        key: &[u8],
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "INSERT INTO app_push_devices (user_id, session_hash, token, key)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (token) DO UPDATE
+             SET user_id = EXCLUDED.user_id, session_hash = EXCLUDED.session_hash,
+                 key = EXCLUDED.key, created_at = now()",
+        )
+        .bind(user_id)
+        .bind(session_hash)
+        .bind(token)
+        .bind(key)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete_app_device(&self, user_id: i64, token: &str) -> sqlx::Result<()> {
+        sqlx::query("DELETE FROM app_push_devices WHERE user_id = $1 AND token = $2")
+            .bind(user_id)
+            .bind(token)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn forget_app_token(&self, token: &str) -> sqlx::Result<()> {
+        sqlx::query("DELETE FROM app_push_devices WHERE token = $1")
+            .bind(token)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn app_targets(&self, user_ids: &[i64]) -> sqlx::Result<Vec<AppTarget>> {
+        sqlx::query_as("SELECT user_id, token, key FROM app_push_devices WHERE user_id = ANY($1)")
+            .bind(user_ids)
+            .fetch_all(&self.pool)
+            .await
     }
 
     pub async fn conversation_title(&self, id: i64) -> sqlx::Result<Option<String>> {

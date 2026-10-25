@@ -545,6 +545,22 @@ pub struct ContactList {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PushInfo {
     pub public_key: Option<String>,
+    /// The Android app can get notifications (Firebase is set up).
+    #[serde(default)]
+    pub app: bool,
+}
+
+/// The Android app turning notifications on: its Firebase token and the
+/// random key (32 bytes, base64url) its notifications are encrypted with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppPushDevice {
+    pub token: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoveAppPush {
+    pub token: String,
 }
 
 /// What a browser's `PushSubscription.toJSON()` gives (minus fields we ignore).

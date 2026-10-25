@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kept's paper, behind the app while it loads. -->
+    <color name="paper">#F2EEE3</color>
+</resources>

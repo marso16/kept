@@ -200,3 +200,19 @@ pub async fn ice_servers(
         ice_servers: state.ice.servers_for(&auth.user),
     })
 }
+
+#[derive(serde::Deserialize)]
+pub struct DeclineFromPhone {
+    call_id: String,
+    secret: String,
+}
+
+/// The Android app's ringing screen declining, with the secret from its
+/// encrypted call notification instead of a session.
+pub async fn decline_from_phone(
+    State(state): State<AppState>,
+    axum::Json(req): axum::Json<DeclineFromPhone>,
+) -> Result<axum::http::StatusCode, AppError> {
+    calls::decline_with_secret(&state, &req.call_id, &req.secret)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}

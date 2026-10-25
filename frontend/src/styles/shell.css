@@ -501,3 +501,24 @@ mark {
 .trust-note a:hover {
   color: var(--signal);
 }
+
+/* Android app: a newer version is out. Floats above everything, at the top. */
+.update-banner {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 14px;
+  background: var(--card);
+  border: var(--line) solid var(--ink);
+  border-left: 4px solid var(--signal);
+  border-radius: var(--radius);
+  box-shadow: var(--hard-shadow);
+  font-size: 14px;
+}

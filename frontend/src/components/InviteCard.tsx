@@ -5,6 +5,7 @@ import { timeLeft } from "../format";
 import { useStore } from "../store";
 import type { InviteLink } from "../types";
 import { ConfirmButton } from "./ConfirmButton";
+import { publicUrl } from "../platform";
 
 const DURATIONS = [
   { hours: 1, label: "1 hour" },
@@ -13,7 +14,7 @@ const DURATIONS = [
   { hours: 24 * 30, label: "30 days" },
 ];
 
-const linkFor = (code: string) => `${location.origin}/add/${code}`;
+const linkFor = (code: string) => publicUrl(`/add/${code}`);
 
 function describe(link: InviteLink): string {
   const who =

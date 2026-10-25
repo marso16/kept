@@ -11,6 +11,7 @@ pub mod conversations;
 pub mod db;
 pub mod error;
 pub mod fade;
+pub mod fcm;
 pub mod groupcalls;
 pub mod hub;
 pub mod limiter;
@@ -33,6 +34,7 @@ use std::sync::Arc;
 
 use calls::{Calls, IceConfig};
 use db::Db;
+use fcm::Fcm;
 use groupcalls::GroupCalls;
 use hub::Hub;
 use limiter::RateLimiter;
@@ -52,6 +54,8 @@ pub struct AppState {
     pub storage: Option<Arc<Storage>>,
     /// Push notifications are switched off without a VAPID key.
     pub push: Option<Arc<Push>>,
+    /// Android app notifications, switched off without FCM_SERVICE_ACCOUNT.
+    pub fcm: Option<Arc<Fcm>>,
     /// Lowercase usernames allowed to review reports (ADMIN_USERS).
     pub admins: Arc<HashSet<String>>,
     /// Signs short-lived file links.
@@ -79,6 +83,7 @@ impl AppState {
             limiter: Arc::new(RateLimiter::default()),
             storage: storage.map(Arc::new),
             push: push.map(Arc::new),
+            fcm: None,
             admins: Arc::new(admins),
             links: Arc::new(LinkSigner::random()),
             tickets: Arc::new(Tickets::default()),
@@ -86,6 +91,11 @@ impl AppState {
             group_calls: Arc::new(GroupCalls::default()),
             ice: Arc::new(IceConfig::default()),
         }
+    }
+
+    pub fn with_fcm(mut self, fcm: Option<Fcm>) -> Self {
+        self.fcm = fcm.map(Arc::new);
+        self
     }
 
     pub fn with_ice(mut self, ice: IceConfig) -> Self {

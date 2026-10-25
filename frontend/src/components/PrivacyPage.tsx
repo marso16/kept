@@ -58,8 +58,9 @@ export function PrivacyPage() {
               <li>When you were last online, only if you choose to share it.</li>
               <li>For signing in: a scrambled copy of each device's session key. Sessions end after 30 days.</li>
               <li>
-                For notifications: an address from your browser's push service (Google, Mozilla, Apple or Microsoft).
-                The content of a notification is encrypted for your device.
+                For notifications: an address from your browser's push service (Google, Mozilla, Apple or Microsoft), or
+                in the Android app one from Google's Firebase. Every notification is encrypted for your device alone, so
+                Google and the others only see that something was sent, not who wrote or what was said.
               </li>
             </ul>
           </div>

@@ -55,3 +55,33 @@ fn asset(path: &str) -> Option<Response> {
             .into_response(),
     )
 }
+
+/// Files published next to the app, such as the Android app and its version,
+/// from the `downloads/` folder (read at request time, so publishing a new
+/// app needs no rebuild). Only plain file names, nothing in subfolders.
+pub async fn download(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let plain = !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    let mime = match name.rsplit('.').next() {
+        Some("apk") => "application/vnd.android.package-archive",
+        Some("json") => "application/json",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    if !plain {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match tokio::fs::read(std::path::Path::new("downloads").join(&name)).await {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, mime),
+                // Always ask again, so a new version shows up at once.
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}

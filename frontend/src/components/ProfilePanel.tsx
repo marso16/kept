@@ -20,6 +20,8 @@ import { BackIcon } from "./Icons";
 import { InviteCard } from "./InviteCard";
 import { useBackClose } from "../back";
 import { ANDROID_APK, offerAndroidApp } from "../android";
+import { isNative } from "../platform";
+import { fullScreenCallsAllowed, openFullScreenSettings } from "../apppush";
 
 type Section = "sharing" | "notifications" | "calm" | "privacy" | "account";
 
@@ -215,27 +217,39 @@ function PrivacyCard() {
 const PUSH_TEXT: Record<PushStatus, string> = {
   on: "On for this device. You are notified when Kept is not on screen.",
   off: "Off for this device.",
-  blocked: "Blocked for this site in your browser. Allow notifications in the site settings, then come back.",
+  blocked: isNative
+    ? "Turned off for Kept in Android settings. Open Settings, Apps, Kept, Notifications, allow them, then come back."
+    : "Blocked for this site in your browser. Allow notifications in the site settings, then come back.",
   unavailable: "Notifications are not set up on this server yet.",
-  unsupported: /iPhone|iPad/.test(navigator.userAgent)
-    ? "On iPhone and iPad, first add Kept to your Home Screen (Share, then Add to Home Screen) and open it from there."
-    : "This browser does not support notifications.",
+  unsupported: isNative
+    ? "This phone cannot show notifications."
+    : /iPhone|iPad/.test(navigator.userAgent)
+      ? "On iPhone and iPad, first add Kept to your Home Screen (Share, then Add to Home Screen) and open it from there."
+      : "This browser does not support notifications.",
 };
 
 function NotificationsCard() {
   const session = useStore((s) => s.session?.token ?? null);
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  // App only: may calls ring full screen on a locked phone? (Android 14+ asks.)
+  const [fullScreen, setFullScreen] = useState(true);
 
   useEffect(() => {
     pushStatus().then(setStatus, () => setStatus("unavailable"));
+    if (!isNative) return;
+    const check = () => void fullScreenCallsAllowed().then(setFullScreen, () => {});
+    check();
+    // Coming back from Android's settings.
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
   }, []);
 
   async function toggle() {
     setBusy(true);
     try {
       if (status === "on") {
-        await disablePush(session);
+        await disablePush(session, true);
         toast("Notifications turned off on this device");
       } else {
         await enablePush();
@@ -259,6 +273,19 @@ function NotificationsCard() {
             {status === "on" ? "Turn off" : "Turn on notifications"}
           </button>
         </div>
+      )}
+      {isNative && status === "on" && !fullScreen && (
+        <>
+          <p className="hint">
+            Calls ring as a notification only. Allow full-screen alerts so they ring over the lock screen, with Accept
+            and Decline.
+          </p>
+          <div className="card-actions">
+            <button className="btn btn-primary" onClick={openFullScreenSettings}>
+              Allow full-screen calls
+            </button>
+          </div>
+        </>
       )}
     </section>
   );

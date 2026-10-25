@@ -10,10 +10,16 @@ mod reports;
 mod search;
 mod ws;
 
+use std::time::Duration;
+
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::{HeaderValue, Method};
 use axum::routing::{delete, get, patch, post, put};
 use proto::{MAX_ATTACHMENT_BYTES, MAX_AVATAR_UPLOAD_BYTES};
+
+use tower_http::cors::CorsLayer;
 
 use crate::{AppState, web};
 
@@ -142,6 +148,10 @@ pub fn router(state: AppState) -> Router {
             put(push::subscribe).delete(push::unsubscribe),
         )
         .route(
+            "/api/push/app",
+            put(push::subscribe_app).delete(push::unsubscribe_app),
+        )
+        .route(
             "/api/message/{id}/pin",
             put(messages::pin).delete(messages::unpin),
         )
@@ -163,7 +173,31 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/ws-ticket", post(ws::ticket))
         .route("/api/calls/ice", get(ws::ice_servers))
+        .route("/api/calls/decline", post(ws::decline_from_phone))
         .route("/ws", get(ws::handler))
+        .route("/download/{name}", get(web::download))
         .fallback(web::serve)
+        .layer(app_origins())
         .with_state(state)
+}
+
+/// The Android app runs the web app from its own origin and signs in with a
+/// token (no cookies), so its requests to this server are allowed. No other
+/// site is.
+fn app_origins() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin([
+            HeaderValue::from_static("https://localhost"),
+            HeaderValue::from_static("capacitor://localhost"),
+        ])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE])
+        .expose_headers([CONTENT_TYPE, axum::http::header::CONTENT_LENGTH])
+        .max_age(Duration::from_secs(3600))
 }

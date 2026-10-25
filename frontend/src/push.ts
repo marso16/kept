@@ -1,15 +1,23 @@
 // Turning push notifications on and off for this browser.
 
 import { api } from "./api";
+import { appPushStatus, disableAppPush, enableAppPush, startAppPush } from "./apppush";
+import { isNative } from "./platform";
 
 export type PushStatus = "unsupported" | "unavailable" | "blocked" | "off" | "on";
 
-const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+// Inside the Android app, notifications come from the app itself (apppush.ts).
+const supported = () =>
+  !isNative && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 let registration: Promise<ServiceWorkerRegistration> | null = null;
 
 /** Registers the service worker; `onOpen` handles clicks on notifications. */
 export function registerServiceWorker(onOpen: (url: string) => void) {
+  if (isNative) {
+    startAppPush(onOpen);
+    return;
+  }
   if (!("serviceWorker" in navigator) || registration) return;
   registration = navigator.serviceWorker.register("/sw.js");
   registration.catch(() => {
@@ -25,6 +33,7 @@ function worker(): Promise<ServiceWorkerRegistration> {
 }
 
 export async function pushStatus(): Promise<PushStatus> {
+  if (isNative) return appPushStatus();
   if (!supported()) return "unsupported";
   const { public_key } = await api.pushInfo();
   if (!public_key) return "unavailable";
@@ -41,6 +50,7 @@ function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
 
 /** Asks for permission (must follow a click) and registers this device. */
 export async function enablePush() {
+  if (isNative) return enableAppPush();
   const { public_key } = await api.pushInfo();
   if (!public_key) throw new Error("Notifications are not set up on this server.");
   const permission = await Notification.requestPermission();
@@ -79,8 +89,12 @@ function subscribeErrorText(e: unknown): string {
   return "Your browser could not reach its push service. A VPN, firewall, ad or DNS blocker, or a private window usually causes this. Try without them, or restart the browser.";
 }
 
-/** Stops notifications on this device; `session` removes it on the server too. */
-export async function disablePush(session: string | null) {
+/**
+ * Stops notifications on this device; `session` removes it on the server too.
+ * `byChoice`: turned off in Profile, so the app stops asking.
+ */
+export async function disablePush(session: string | null, byChoice = false) {
+  if (isNative) return disableAppPush(session, byChoice);
   if (!supported()) return;
   const reg = await navigator.serviceWorker.getRegistration();
   const subscription = await reg?.pushManager.getSubscription();

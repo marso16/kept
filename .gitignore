@@ -10,4 +10,12 @@ app.logandroid/.gradle/
 android/build/
 android/app/build/
 android/local.properties
-frontend/public/download/
+downloads/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/local.properties
+mobile/android/app/src/main/assets/public/
+mobile/android/app/src/main/assets/capacitor.config.json
+mobile/android/capacitor-cordova-android-plugins/
+mobile/android/app/google-services.json

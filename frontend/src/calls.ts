@@ -12,6 +12,7 @@ import { api } from "./api";
 import type { CallEndReason, IceServer, ServerEvent } from "./types";
 import { micError } from "./voice";
 import { inGroupCall } from "./groupcall";
+import { isNative } from "./platform";
 
 export type CallPhase = "outgoing" | "incoming" | "connecting" | "active";
 
@@ -318,6 +319,18 @@ export async function startCall(conversationId: number, peer: string, video = fa
 }
 
 /** `video`: answer with the camera on. */
+/** Accepted on the phone's ringing screen: answer as soon as the call reaches the app. */
+let answerOnArrival: { id: string; video: boolean; until: number } | null = null;
+
+export function answerFromPhone(callId: string, video: boolean) {
+  if (call?.id === callId && call.phase === "incoming") {
+    void acceptCall(video);
+    return;
+  }
+  // The app may still be connecting; the server repeats the ringing call then.
+  answerOnArrival = { id: callId, video, until: Date.now() + 60_000 };
+}
+
 export async function acceptCall(video = false) {
   if (!call || call.phase !== "incoming" || !offer) return;
   const id = call.id;
@@ -412,6 +425,12 @@ export function onCallEvent(event: ServerEvent) {
         ...FRESH,
         video: !!event.video,
       });
+      if (answerOnArrival?.id === event.call_id && answerOnArrival.until > Date.now()) {
+        const { video } = answerOnArrival;
+        answerOnArrival = null;
+        void acceptCall(video);
+        return;
+      }
       startTone("ring");
       return;
     case "call_ringing":
@@ -463,6 +482,8 @@ let tones: { ctx: AudioContext; timer: ReturnType<typeof setInterval> } | null =
 /** A ring for incoming calls, a slower ringback while calling out. Made in the browser, no files. */
 function startTone(kind: "ring" | "ringback") {
   stopTone();
+  // In the background the phone itself rings (see CallRinger.java).
+  if (isNative && kind === "ring" && document.hidden) return;
   let ctx: AudioContext;
   try {
     ctx = new AudioContext();

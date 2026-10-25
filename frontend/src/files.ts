@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { errorText, toast } from "./actions";
 import { api } from "./api";
 import type { Attachment } from "./types";
+import { isNative, openOutside, serverUrl } from "./platform";
 
 /** Reuse a link until shortly before the server lets it expire. */
 const REUSE_MS = { file: 4 * 60 * 1000, thumb: 55 * 60 * 1000 };
@@ -15,7 +16,8 @@ export function fileUrl(id: number, thumb = false): Promise<string> {
   const key = `${id}:${thumb}`;
   const cached = links.get(key);
   if (cached && cached.until > Date.now()) return cached.url;
-  const url = api.fileLink(id, thumb).then((r) => r.url);
+  // Inside the app the link needs the server's full address.
+  const url = api.fileLink(id, thumb).then((r) => serverUrl(r.url));
   links.set(key, { url, until: Date.now() + (thumb ? REUSE_MS.thumb : REUSE_MS.file) });
   url.catch(() => links.delete(key));
   return url;
@@ -63,6 +65,15 @@ export function cancelDownload(id: number) {
  */
 export async function downloadFile(file: Attachment) {
   if (downloads.has(file.id)) return;
+  if (isNative) {
+    // The app cannot save a file itself; the phone's browser downloads it.
+    try {
+      openOutside(`${await fileUrl(file.id)}&download=true`);
+    } catch (e) {
+      toast(`Could not download ${file.name}: ${errorText(e)}`);
+    }
+    return;
+  }
   const abort = new AbortController();
   downloads.set(file.id, { progress: 0, cancel: () => abort.abort() });
   changed();

@@ -20,6 +20,13 @@ async fn main() -> anyhow::Result<()> {
         ["backup-upload", file] => return server::backup::upload(file).await,
         ["backup-list"] => return server::backup::list().await,
         ["backup-download", name, dest] => return server::backup::download(name, dest).await,
+        // Checks that Google accepts FCM_SERVICE_ACCOUNT, without sending anything.
+        ["fcm-check"] => {
+            let fcm = server::fcm::Fcm::from_env()?.context("FCM_SERVICE_ACCOUNT is not set")?;
+            fcm.check().await?;
+            println!("Google accepted the service account; Android notifications can be sent.");
+            return Ok(());
+        }
         _ => {}
     }
 
@@ -64,7 +71,16 @@ async fn main() -> anyhow::Result<()> {
             "voice calls: no TURN_URLS/TURN_SECRET, so calls on strict networks may not connect"
         );
     }
-    let state = AppState::new(db, storage, push, admins).with_ice(ice);
+    let fcm = server::fcm::Fcm::from_env()
+        .context("Android notifications (FCM_SERVICE_ACCOUNT in .env)")?;
+    if fcm.is_some() {
+        tracing::info!("Android app notifications enabled");
+    } else {
+        tracing::warn!("no FCM_SERVICE_ACCOUNT: the Android app gets no notifications");
+    }
+    let state = AppState::new(db, storage, push, admins)
+        .with_ice(ice)
+        .with_fcm(fcm);
     maintenance::spawn(state.clone());
 
     let listener = tokio::net::TcpListener::bind(&bind).await?;
