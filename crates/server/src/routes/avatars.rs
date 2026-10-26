@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use proto::{Conversation, Profile};
@@ -59,18 +59,54 @@ pub async fn remove_group(
     Ok(Json(conversations::summary(&state, &auth.user, id).await?))
 }
 
+#[derive(serde::Deserialize)]
+pub struct Size {
+    /// "large": the copy for viewing full screen.
+    size: Option<String>,
+}
+
 pub async fn user(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(username): Path<String>,
+    Query(q): Query<Size>,
 ) -> Result<Response, AppError> {
-    Ok(image(avatars::user(&state, &auth.user, &username).await?))
+    let large = q.size.as_deref() == Some("large");
+    Ok(image(
+        avatars::user(&state, &auth.user, &username, large).await?,
+    ))
 }
 
 pub async fn group(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<i64>,
+    Query(q): Query<Size>,
 ) -> Result<Response, AppError> {
-    Ok(image(avatars::group(&state, &auth.user, id).await?))
+    let large = q.size.as_deref() == Some("large");
+    Ok(image(avatars::group(&state, &auth.user, id, large).await?))
+}
+
+#[derive(serde::Deserialize)]
+pub struct Text {
+    text: String,
+}
+
+pub async fn set_about(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<Text>,
+) -> Result<Json<Profile>, AppError> {
+    avatars::set_about(&state, &auth.user, &req.text).await?;
+    super::me::profile(&state, auth.user).await
+}
+
+pub async fn set_description(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<Text>,
+) -> Result<Json<Conversation>, AppError> {
+    avatars::set_description(&state, &auth.user, id, &req.text).await?;
+    Ok(Json(conversations::summary(&state, &auth.user, id).await?))
 }

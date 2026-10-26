@@ -40,6 +40,8 @@ struct SummaryRow {
     fade_after_secs: Option<i32>,
     fade_set_by: Option<String>,
     avatar: Option<i64>,
+    color: Option<String>,
+    description: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -50,6 +52,7 @@ struct MemberRow {
     last_read_id: i64,
     shows_receipts: bool,
     avatar: Option<i64>,
+    about: Option<String>,
 }
 
 impl Db {
@@ -200,6 +203,60 @@ impl Db {
         Ok(())
     }
 
+    /// The direct chat between two people, if there is one.
+    pub async fn direct_between(&self, a: i64, b: i64) -> sqlx::Result<Option<i64>> {
+        sqlx::query_scalar(
+            "SELECT id FROM conversations
+             WHERE kind = 'direct' AND direct_low = LEAST($1::BIGINT, $2::BIGINT)
+               AND direct_high = GREATEST($1::BIGINT, $2::BIGINT)",
+        )
+        .bind(a)
+        .bind(b)
+        .fetch_optional(&self.pool)
+        .await
+    }
+
+    /// Deletes a conversation and everything in it (messages, files, polls...).
+    pub async fn delete_conversation(&self, id: i64) -> sqlx::Result<()> {
+        sqlx::query("DELETE FROM conversations WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Direct chats whose two people are no longer contacts.
+    pub async fn chats_without_contact(&self) -> sqlx::Result<Vec<i64>> {
+        sqlx::query_scalar(
+            "SELECT c.id FROM conversations c
+             WHERE c.kind = 'direct' AND NOT EXISTS (
+                 SELECT 1 FROM contacts k
+                 WHERE LEAST(k.requester_id, k.addressee_id) = c.direct_low
+                   AND GREATEST(k.requester_id, k.addressee_id) = c.direct_high
+                   AND k.status = 'accepted')",
+        )
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// Sets `user_id`'s own colour for a chat (None: automatic).
+    pub async fn set_chat_color(
+        &self,
+        conversation_id: i64,
+        user_id: i64,
+        color: Option<&str>,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "UPDATE conversation_members SET color = $3 WHERE conversation_id = $1 AND user_id = $2",
+        )
+        .bind(conversation_id)
+        .bind(user_id)
+        .bind(color)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// `user`'s conversations (or just `only`), newest activity first, each with
     /// members, last message and unread count.
     pub async fn conversations(
@@ -208,7 +265,8 @@ impl Db {
         only: Option<i64>,
     ) -> sqlx::Result<Vec<Conversation>> {
         let rows: Vec<SummaryRow> = sqlx::query_as(
-            "SELECT c.id, c.kind, c.title, c.fade_after_secs, fb.username AS fade_set_by,
+            "SELECT c.id, c.kind, c.title, c.fade_after_secs, fb.username AS fade_set_by, me.color,
+                    c.description,
                     (extract(epoch FROM c.avatar_at) * 1000)::BIGINT AS avatar,
                     (extract(epoch FROM c.created_at) * 1000)::BIGINT AS created_at,
                     (SELECT MAX(id) FROM messages WHERE conversation_id = c.id) AS last_id,
@@ -235,7 +293,7 @@ impl Db {
         let member_rows: Vec<MemberRow> = sqlx::query_as(
             "SELECT cm.conversation_id, u.username, cm.role, cm.last_read_id,
                     u.show_read_receipts AS shows_receipts,
-                    (extract(epoch FROM u.avatar_at) * 1000)::BIGINT AS avatar
+                    (extract(epoch FROM u.avatar_at) * 1000)::BIGINT AS avatar, u.about
              FROM conversation_members cm JOIN users u ON u.id = cm.user_id
              WHERE cm.conversation_id = ANY($1)
              ORDER BY cm.joined_at, lower(u.username)",
@@ -255,6 +313,7 @@ impl Db {
                 last_read_id: if shares { m.last_read_id } else { 0 },
                 shares_receipts: shares,
                 avatar: m.avatar,
+                about: m.about,
             });
         }
 
@@ -300,6 +359,8 @@ impl Db {
                 unread: row.unread,
                 unread_mentions: row.unread_mentions,
                 avatar: row.avatar,
+                color: row.color,
+                description: row.description,
                 pinned: pins.remove(&row.id).unwrap_or_default(),
                 created_at: row.created_at,
                 fade_after_secs: row.fade_after_secs,
@@ -319,6 +380,25 @@ mod tests {
 
     use super::super::test_user as user;
     use super::*;
+
+    #[sqlx::test]
+    async fn chats_without_a_contact_are_found_and_deleted(pool: PgPool) {
+        let db = Db::from_pool(pool);
+        let (a, b, c) = (
+            user(&db, "a1").await,
+            user(&db, "b1").await,
+            user(&db, "c1").await,
+        );
+        db.put_contact(a.id, b.id, "accepted", None).await.unwrap();
+        let ab = db.direct_conversation(a.id, b.id).await.unwrap();
+        let ac = db.direct_conversation(a.id, c.id).await.unwrap();
+        db.insert_message(ac, &a, "hello", None, &[]).await.unwrap();
+        assert_eq!(db.chats_without_contact().await.unwrap(), [ac]);
+        assert_eq!(db.direct_between(c.id, a.id).await.unwrap(), Some(ac));
+        db.delete_conversation(ac).await.unwrap();
+        assert!(db.chats_without_contact().await.unwrap().is_empty());
+        assert_eq!(db.direct_between(a.id, b.id).await.unwrap(), Some(ab));
+    }
 
     #[sqlx::test]
     async fn direct_conversation_is_shared_by_the_pair(pool: PgPool) {

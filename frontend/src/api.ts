@@ -79,10 +79,18 @@ export async function fetchBlob(path: string): Promise<Blob> {
 }
 
 /** Uploads one file to a conversation, reporting progress from 0 to 1. */
-export function uploadFile(conversationId: number, file: File, onProgress: (fraction: number) => void, voice?: Voice) {
+export function uploadFile(
+  conversationId: number,
+  file: File,
+  onProgress: (fraction: number) => void,
+  voice?: Voice,
+  /** Videos: "standard" or "hd" asks the server for a smaller copy. */
+  quality?: "standard" | "hd",
+) {
   const xhr = new XMLHttpRequest();
   let query = `name=${enc(file.name)}`;
   if (voice) query += `&voice_ms=${voice.duration_ms}&waveform=${voice.waveform.join(",")}`;
+  if (quality) query += `&quality=${quality}`;
   const promise = new Promise<Attachment>((resolve, reject) => {
     xhr.open("POST", serverUrl(`/api/conversations/${conversationId}/attachments?${query}`));
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
@@ -135,6 +143,9 @@ async function putImage<T>(path: string, file: File): Promise<T> {
 
 export const api = {
   setAvatar: (file: File) => putImage<Profile>("/api/me/avatar", file),
+  setAbout: (text: string) => request<Profile>("PUT", "/api/me/about", { text }),
+  setDescription: (id: number, text: string) =>
+    request<Conversation>("PUT", `/api/conversations/${id}/description`, { text }),
   removeAvatar: () => request<Profile>("DELETE", "/api/me/avatar"),
   setGroupAvatar: (id: number, file: File) => putImage<Conversation>(`/api/conversations/${id}/avatar`, file),
   removeGroupAvatar: (id: number) => request<Conversation>("DELETE", `/api/conversations/${id}/avatar`),
@@ -211,6 +222,8 @@ export const api = {
   keep: (id: number) => request<Message>("PUT", `/api/message/${id}/keep`),
   unkeep: (id: number) => request<Message>("DELETE", `/api/message/${id}/keep`),
   kept: (id: number) => request<Message[]>("GET", `/api/conversations/${id}/kept`),
+  setChatColor: (id: number, color: string | null) =>
+    request<Conversation>("PUT", `/api/conversations/${id}/color`, { color }),
   setFade: (id: number, seconds: number | null) =>
     request<Conversation>("PUT", `/api/conversations/${id}/fade`, { seconds }),
   search: (q: string, conversation?: number, before?: number) =>

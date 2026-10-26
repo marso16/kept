@@ -3,6 +3,7 @@ import {
   copy,
   errorText,
   newHandle,
+  setAbout,
   setMyAvatar,
   setPresenceVisible,
   setReceiptsVisible,
@@ -13,7 +14,6 @@ import { type PushStatus, disablePush, enablePush, pushStatus } from "../push";
 import { useStore } from "../store";
 import { AccountCard } from "./AccountCard";
 import { CalmCard } from "./CalmCard";
-import { Avatar } from "./Avatar";
 import { PictureButtons } from "./PictureButtons";
 import { ConfirmButton } from "./ConfirmButton";
 import { BackIcon } from "./Icons";
@@ -22,11 +22,14 @@ import { useBackClose } from "../back";
 import { ANDROID_APK, offerAndroidApp } from "../android";
 import { isNative } from "../platform";
 import { fullScreenCallsAllowed, openFullScreenSettings } from "../apppush";
+import { type ThemeChoice, setTheme, useTheme } from "../theme";
+import { AvatarButton } from "./AvatarButton";
 
-type Section = "sharing" | "notifications" | "calm" | "privacy" | "account";
+type Section = "sharing" | "appearance" | "notifications" | "calm" | "privacy" | "account";
 
 const SECTIONS: { id: Section; title: string; eyebrow: string }[] = [
   { id: "sharing", title: "Handle and invites", eyebrow: "How people find you" },
+  { id: "appearance", title: "Appearance", eyebrow: "Light or dark" },
   { id: "notifications", title: "Notifications", eyebrow: "This device" },
   { id: "calm", title: "Calm", eyebrow: "Quiet hours and pauses" },
   { id: "privacy", title: "Privacy", eyebrow: "What others see" },
@@ -66,6 +69,7 @@ export function ProfilePanel() {
               <InviteCard />
             </>
           )}
+          {open.id === "appearance" && <AppearanceCard />}
           {open.id === "notifications" && <NotificationsCard />}
           {open.id === "calm" && <CalmCard />}
           {open.id === "privacy" && <PrivacyCard />}
@@ -123,17 +127,53 @@ function Me() {
   const profile = useStore((s) => s.profile);
   const username = useStore((s) => s.session?.username ?? "");
   return (
-    <div className="me">
-      <Avatar name={username} size={56} />
-      <div className="me-text">
-        <p className="me-name">{username}</p>
-        <p className="me-handle mono">{profile?.handle ?? "..."}</p>
-        {profile && <PictureButtons hasPicture={!!profile.avatar} onPick={setMyAvatar} />}
+    <>
+      <div className="me">
+        <AvatarButton name={username} size={56} />
+        <div className="me-text">
+          <p className="me-name">{username}</p>
+          <p className="me-handle mono">{profile?.handle ?? "..."}</p>
+          {profile && <PictureButtons hasPicture={!!profile.avatar} onPick={setMyAvatar} />}
+        </div>
+        <button className="btn btn-small" disabled={!profile} onClick={() => profile && copy(profile.handle, "Handle")}>
+          Copy
+        </button>
       </div>
-      <button className="btn btn-small" disabled={!profile} onClick={() => profile && copy(profile.handle, "Handle")}>
-        Copy
-      </button>
-    </div>
+      {profile && <AboutEditor current={profile.about ?? ""} />}
+    </>
+  );
+}
+
+/** A short line about me, shown with my picture to my contacts and the people in my chats. */
+function AboutEditor({ current }: { current: string }) {
+  const [text, setText] = useState(current);
+  useEffect(() => setText(current), [current]);
+  const changed = text.trim() !== current.trim();
+  return (
+    <form
+      className="about-editor"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed) void setAbout(text);
+      }}
+    >
+      <label className="field-label" htmlFor="about">
+        About
+      </label>
+      <div className="input-row">
+        <input
+          id="about"
+          className="input"
+          value={text}
+          maxLength={140}
+          placeholder="A few words: a status, a mood, a motto"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button className="btn btn-small" disabled={!changed}>
+          Save
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -147,6 +187,8 @@ function Summary({ section }: { section: Section }) {
   switch (section) {
     case "sharing":
       return <>Your handle, invite link and limited links</>;
+    case "appearance":
+      return <ThemeSummary />;
     case "notifications":
       return <>{push === "on" ? "On for this device" : push === null ? "..." : "Off for this device"}</>;
     case "calm":
@@ -287,6 +329,48 @@ function NotificationsCard() {
           </div>
         </>
       )}
+    </section>
+  );
+}
+
+const THEMES: { id: ThemeChoice; label: string }[] = [
+  { id: "system", label: "Automatic" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+
+function ThemeSummary() {
+  const theme = useTheme();
+  return <>{theme === "system" ? "Follows this device" : theme === "dark" ? "Dark" : "Light"}</>;
+}
+
+/** Light, dark, or following the device; kept on this device. */
+function AppearanceCard() {
+  const theme = useTheme();
+  return (
+    <section className="card">
+      <h3 className="section-title">Theme</h3>
+      <div className="theme-choices" role="radiogroup" aria-label="Theme">
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            role="radio"
+            aria-checked={theme === t.id}
+            className="theme-choice"
+            onClick={() => setTheme(t.id)}
+          >
+            <span className={`theme-swatch is-${t.id}`} aria-hidden="true">
+              <i />
+              <i />
+            </span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint">
+        Automatic follows your phone or computer, switching with it. Each chat keeps its own colour either way; change
+        it from the chat's menu, Colour.
+      </p>
     </section>
   );
 }

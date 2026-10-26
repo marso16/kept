@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { CallParticipant, ContactList, Conversation, Message, Profile, ScheduledMessage } from "./types";
+import { PALETTE, type PaletteName, avatarColour } from "./format";
 
 export interface Chat {
   messages: Message[];
@@ -41,7 +42,11 @@ export interface State {
   drafts: Record<number, string>;
   /** Shared from another app (Android): waiting for a chat, then for that chat's composer. */
   share: IncomingShare | null;
+  /** A picture opened full screen. */
+  viewing: Viewing | null;
 }
+
+export type Viewing = { kind: "user"; name: string } | { kind: "group"; id: number };
 
 export interface IncomingShare {
   text: string;
@@ -95,6 +100,7 @@ export function initialState(): State {
     groupCalls: {},
     drafts: {},
     share: null,
+    viewing: null,
     pendingInvite: invite ? decodeURIComponent(invite[1]) : null,
   };
 }
@@ -138,6 +144,12 @@ export function otherMember(c: Conversation, me: string | undefined): string {
 
 export function convoTitle(c: Conversation, me: string | undefined): string {
   return c.kind === "group" ? (c.title ?? "Group") : otherMember(c, me);
+}
+
+/** A chat's colour: the one I picked, else the other person's (or the group name's). */
+export function chatColour(c: Conversation, me: string | undefined): string {
+  const picked = c.color && c.color in PALETTE ? PALETTE[c.color as PaletteName] : null;
+  return picked ?? avatarColour(c.kind === "group" ? (c.title ?? String(c.id)) : otherMember(c, me));
 }
 
 /** Adds messages not already present, keeping id order. */

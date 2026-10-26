@@ -209,7 +209,13 @@ function onEvent(event: ServerEvent) {
       break;
     case "conversation_removed": {
       const convo = getState().convos[event.id];
-      if (convo) toast(`You are no longer in ${convoTitle(convo, me())}`);
+      if (convo) {
+        toast(
+          convo.kind === "group"
+            ? `You are no longer in ${convoTitle(convo, me())}`
+            : `Your chat with ${convoTitle(convo, me())} was deleted`,
+        );
+      }
       forget(event.id);
       break;
     }
@@ -392,6 +398,16 @@ export async function sendScheduledNow(id: number, scheduledId: number) {
 export async function setKept(m: Message, keep: boolean) {
   try {
     applyUpdate(await (keep ? api.keep(m.id) : api.unkeep(m.id)));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** My colour for a chat (a palette name), or null for the automatic one. */
+export async function setChatColor(id: number, color: string | null) {
+  try {
+    const convo = await api.setChatColor(id, color);
+    setState((s) => ({ convos: { ...s.convos, [id]: convo } }));
   } catch (e) {
     toast(errorText(e));
   }
@@ -727,6 +743,24 @@ export async function deleteAccount(password: string) {
 }
 
 // ---------- profile ----------
+
+export async function setAbout(text: string) {
+  try {
+    setState({ profile: await api.setAbout(text) });
+    toast(text.trim() ? "About line saved" : "About line removed");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+export async function setDescription(id: number, text: string) {
+  try {
+    store(await api.setDescription(id, text));
+    toast("Description saved");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
 
 /** Sets my profile picture (a file) or removes it (null). */
 export async function setMyAvatar(file: File | null) {

@@ -190,3 +190,52 @@ pub async fn remove_member(
     }
     announce(state, id).await
 }
+
+/// Your own colour for a chat; only your devices see it.
+pub async fn set_color(
+    state: &AppState,
+    me: &User,
+    id: i64,
+    color: Option<&str>,
+) -> Result<Conversation, AppError> {
+    membership(state, me, id).await?;
+    if color.is_some_and(|c| !proto::CHAT_COLORS.contains(&c)) {
+        return Err(AppError::BadRequest("unknown chat colour".into()));
+    }
+    state.db.set_chat_color(id, me.id, color).await?;
+    // My other devices pick it up too.
+    state
+        .hub
+        .send(me.id, &ServerEvent::ConversationChanged { id });
+    summary(state, me, id).await
+}
+
+/// Deletes a direct chat for both people, files included, and tells their devices.
+async fn delete_chat(state: &AppState, id: i64) -> Result<(), AppError> {
+    let files = state.db.conversation_files(id).await?;
+    let members = state.db.member_ids(id).await?;
+    state.db.delete_conversation(id).await?;
+    delete_files(state, files);
+    for member in members {
+        state
+            .hub
+            .send(member, &ServerEvent::ConversationRemoved { id });
+    }
+    Ok(())
+}
+
+/// Two people stopped being contacts: their direct chat goes, for both.
+pub async fn delete_direct(state: &AppState, a: i64, b: i64) -> Result<(), AppError> {
+    if let Some(id) = state.db.direct_between(a, b).await? {
+        delete_chat(state, id).await?;
+    }
+    Ok(())
+}
+
+/// Hourly: any direct chat whose two people are no longer contacts is deleted.
+pub async fn sweep_chats_without_contact(state: &AppState) -> Result<(), AppError> {
+    for id in state.db.chats_without_contact().await? {
+        delete_chat(state, id).await?;
+    }
+    Ok(())
+}

@@ -98,7 +98,7 @@ final class CallRinger {
         Person caller = new Person.Builder().setName(from).setImportant(true).build();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_kept)
-            .setColor(0xFF2F7D4F)
+            .setColor(0xFF2E9D5B)
             .setContentTitle(from)
             .setContentText(video ? "Incoming video call" : "Incoming voice call")
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -114,6 +114,8 @@ final class CallRinger {
         // Keep ringing until answered, declined or ended.
         notification.flags |= Notification.FLAG_INSISTENT;
         NotificationManagerCompat.from(context).notify(TAG, ID, notification);
+        // The caller now sees "Ringing" instead of "Calling".
+        CallActionReceiver.post("/api/calls/ringing", callId, secret, () -> {});
     }
 
     /** Opens Kept and answers there. */

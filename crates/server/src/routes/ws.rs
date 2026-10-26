@@ -151,6 +151,9 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
                 &signal,
             )
             .err(),
+            Ok(ClientEvent::CallRingingAck { call_id }) => {
+                calls::ringing(&state, &user, &call_id).err()
+            }
             Ok(ClientEvent::CallAnswer { call_id, sdp }) => {
                 calls::answer(&state, &user, &call_id, &sdp).err()
             }
@@ -214,5 +217,14 @@ pub async fn decline_from_phone(
     axum::Json(req): axum::Json<DeclineFromPhone>,
 ) -> Result<axum::http::StatusCode, AppError> {
     calls::decline_with_secret(&state, &req.call_id, &req.secret)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+/// The phone's ringing screen says it rings (secret instead of a session).
+pub async fn ringing_from_phone(
+    State(state): State<AppState>,
+    axum::Json(req): axum::Json<DeclineFromPhone>,
+) -> Result<axum::http::StatusCode, AppError> {
+    calls::ringing_with_secret(&state, &req.call_id, &req.secret)?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }

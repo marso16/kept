@@ -6,7 +6,12 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { errorText, toast } from "./actions";
 import { api } from "./api";
 import type { Attachment } from "./types";
-import { isNative, openOutside, serverUrl } from "./platform";
+import { registerPlugin } from "@capacitor/core";
+import { isNative, serverUrl } from "./platform";
+
+const KeptFiles = registerPlugin<{
+  download(options: { url: string; name: string; mime: string }): Promise<{ id: number }>;
+}>("KeptFiles");
 
 /** Reuse a link until shortly before the server lets it expire. */
 const REUSE_MS = { file: 4 * 60 * 1000, thumb: 55 * 60 * 1000 };
@@ -66,9 +71,10 @@ export function cancelDownload(id: number) {
 export async function downloadFile(file: Attachment) {
   if (downloads.has(file.id)) return;
   if (isNative) {
-    // The app cannot save a file itself; the phone's browser downloads it.
+    // Android's download manager saves it to Downloads/Kept, with its own progress notification.
     try {
-      openOutside(`${await fileUrl(file.id)}&download=true`);
+      await KeptFiles.download({ url: `${await fileUrl(file.id)}&download=true`, name: file.name, mime: file.mime });
+      toast(`Downloading ${file.name} to Downloads/Kept`);
     } catch (e) {
       toast(`Could not download ${file.name}: ${errorText(e)}`);
     }

@@ -263,6 +263,9 @@ pub struct Member {
     /// share read receipts).
     #[serde(default)]
     pub shares_receipts: bool,
+    /// A short line about this person (shown with their picture).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// Version of the profile picture (Unix ms); None means there is none.
     /// Fetch it from `/api/avatars/users/{username}?v={avatar}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -294,6 +297,12 @@ pub struct Conversation {
     /// Unread messages that mention you.
     #[serde(default)]
     pub unread_mentions: i64,
+    /// Your colour for this chat (one of `CHAT_COLORS`); None: chosen from its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Groups: what the group is about (set by the owner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Groups: version of the group picture (Unix ms), from
     /// `/api/avatars/groups/{id}?v={avatar}`; None means there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -324,6 +333,17 @@ pub struct AddMember {
 
 /// Largest picture you can upload for a profile or group; it is made small on the server.
 pub const MAX_AVATAR_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
+
+/// The colours a chat can take (see the web app's chat palette).
+pub const CHAT_COLORS: [&str; 8] = [
+    "coral", "teal", "moss", "ochre", "clay", "olive", "rose", "slate",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetChatColor {
+    /// One of `CHAT_COLORS`, or None for the automatic colour.
+    pub color: Option<String>,
+}
 
 /// Most people a group can hold.
 pub const MAX_GROUP_MEMBERS: usize = 100;
@@ -379,6 +399,9 @@ pub struct Profile {
     /// Whether others can see when you read their messages (reciprocal).
     #[serde(default)]
     pub show_read_receipts: bool,
+    /// A short line about this person (shown with their picture).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// Version of the profile picture (Unix ms); None means there is none.
     /// Fetch it from `/api/avatars/users/{username}?v={avatar}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -484,6 +507,9 @@ pub struct ContactEntry {
     /// For accepted contacts: what you allow this person to do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundaries: Option<Boundaries>,
+    /// A short line about this person (shown with their picture).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// Version of the profile picture (Unix ms); None means there is none.
     /// Fetch it from `/api/avatars/users/{username}?v={avatar}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -709,6 +735,9 @@ pub enum ClientEvent {
     CallIce { call_id: String, candidate: String },
     /// Hang up, cancel, or decline.
     CallEnd { call_id: String },
+    /// The callee's device got the call and is ringing; the caller then
+    /// sees "Ringing" instead of "Calling".
+    CallRingingAck { call_id: String },
     /// Join the group's call, starting it if nobody is in it. `device` is
     /// random per tab, so signals reach the right one of your devices.
     GroupCallJoin {
@@ -837,7 +866,7 @@ pub enum ServerEvent {
         #[serde(default)]
         video: bool,
     },
-    /// Your call reached the server and is ringing on their side.
+    /// Your call reached their device, which is ringing now.
     CallRinging {
         call_id: String,
     },

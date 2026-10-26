@@ -13,16 +13,17 @@ impl Db {
     pub async fn set_user_avatar(
         &self,
         user_id: i64,
-        jpeg: Option<&[u8]>,
+        jpeg: Option<(&[u8], &[u8])>,
     ) -> sqlx::Result<Option<i64>> {
         sqlx::query_scalar(
-            "UPDATE users SET avatar = $2,
+            "UPDATE users SET avatar = $2, avatar_large = $3,
                     avatar_at = CASE WHEN $2::BYTEA IS NULL THEN NULL ELSE now() END
              WHERE id = $1
              RETURNING (extract(epoch FROM avatar_at) * 1000)::BIGINT",
         )
         .bind(user_id)
-        .bind(jpeg)
+        .bind(jpeg.map(|j| j.0))
+        .bind(jpeg.map(|j| j.1))
         .fetch_one(&self.pool)
         .await
     }
@@ -30,37 +31,51 @@ impl Db {
     pub async fn set_group_avatar(
         &self,
         conversation_id: i64,
-        jpeg: Option<&[u8]>,
+        jpeg: Option<(&[u8], &[u8])>,
     ) -> sqlx::Result<()> {
         sqlx::query(
-            "UPDATE conversations SET avatar = $2,
+            "UPDATE conversations SET avatar = $2, avatar_large = $3,
                     avatar_at = CASE WHEN $2::BYTEA IS NULL THEN NULL ELSE now() END
              WHERE id = $1 AND kind = 'group'",
         )
         .bind(conversation_id)
-        .bind(jpeg)
+        .bind(jpeg.map(|j| j.0))
+        .bind(jpeg.map(|j| j.1))
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
-    pub async fn user_avatar(&self, user_id: i64) -> sqlx::Result<Option<AvatarImage>> {
+    /// `large`: the full-screen copy when there is one (pictures from before it existed have none).
+    pub async fn user_avatar(
+        &self,
+        user_id: i64,
+        large: bool,
+    ) -> sqlx::Result<Option<AvatarImage>> {
         let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
-            "SELECT avatar, (extract(epoch FROM avatar_at) * 1000)::BIGINT FROM users
+            "SELECT CASE WHEN $2 THEN COALESCE(avatar_large, avatar) ELSE avatar END,
+                    (extract(epoch FROM avatar_at) * 1000)::BIGINT FROM users
              WHERE id = $1 AND avatar IS NOT NULL",
         )
         .bind(user_id)
+        .bind(large)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|(jpeg, version)| AvatarImage { jpeg, version }))
     }
 
-    pub async fn group_avatar(&self, conversation_id: i64) -> sqlx::Result<Option<AvatarImage>> {
+    pub async fn group_avatar(
+        &self,
+        conversation_id: i64,
+        large: bool,
+    ) -> sqlx::Result<Option<AvatarImage>> {
         let row: Option<(Vec<u8>, i64)> = sqlx::query_as(
-            "SELECT avatar, (extract(epoch FROM avatar_at) * 1000)::BIGINT FROM conversations
+            "SELECT CASE WHEN $2 THEN COALESCE(avatar_large, avatar) ELSE avatar END,
+                    (extract(epoch FROM avatar_at) * 1000)::BIGINT FROM conversations
              WHERE id = $1 AND avatar IS NOT NULL",
         )
         .bind(conversation_id)
+        .bind(large)
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|(jpeg, version)| AvatarImage { jpeg, version }))
@@ -98,6 +113,37 @@ impl Db {
     }
 }
 
+impl Db {
+    pub async fn set_about(&self, user_id: i64, about: Option<&str>) -> sqlx::Result<()> {
+        sqlx::query("UPDATE users SET about = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(about)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn about(&self, user_id: i64) -> sqlx::Result<Option<String>> {
+        sqlx::query_scalar("SELECT about FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await
+    }
+
+    pub async fn set_description(
+        &self,
+        conversation_id: i64,
+        text: Option<&str>,
+    ) -> sqlx::Result<()> {
+        sqlx::query("UPDATE conversations SET description = $2 WHERE id = $1 AND kind = 'group'")
+            .bind(conversation_id)
+            .bind(text)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -114,11 +160,21 @@ mod tests {
             user(&db, "c1").await,
             user(&db, "d1").await,
         );
+        let pictures: (&[u8], &[u8]) = (b"small", b"large");
         assert!(
-            db.set_user_avatar(a.id, Some(b"jpeg"))
+            db.set_user_avatar(a.id, Some(pictures))
                 .await
                 .unwrap()
                 .is_some()
+        );
+        // Lists get the small copy, the full-screen view the large one.
+        assert_eq!(
+            db.user_avatar(a.id, false).await.unwrap().unwrap().jpeg,
+            b"small"
+        );
+        assert_eq!(
+            db.user_avatar(a.id, true).await.unwrap().unwrap().jpeg,
+            b"large"
         );
         db.put_contact(a.id, b.id, "accepted", None).await.unwrap();
         db.create_group(c.id, "club", &[a.id]).await.unwrap();
@@ -129,6 +185,6 @@ mod tests {
         assert!(!db.can_see_avatar(d.id, a.id).await.unwrap());
 
         assert_eq!(db.set_user_avatar(a.id, None).await.unwrap(), None);
-        assert!(db.user_avatar(a.id).await.unwrap().is_none());
+        assert!(db.user_avatar(a.id, false).await.unwrap().is_none());
     }
 }

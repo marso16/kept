@@ -36,7 +36,7 @@ export function AuthScreen() {
   return (
     <main className="auth">
       <section className="auth-pitch">
-        <Wordmark size={26} />
+        <Wordmark size={26} light />
         <h1>Talk only with people you choose.</h1>
         <ol className="auth-points">
           <li>

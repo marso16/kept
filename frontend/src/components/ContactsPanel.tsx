@@ -2,10 +2,10 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { addContact, contactAction, errorText, openDirect } from "../actions";
 import { useStore } from "../store";
 import { type ContactEntry, MAX_NOTE_CHARS } from "../types";
-import { Avatar } from "./Avatar";
 import { BoundariesDialog } from "./BoundariesDialog";
 import { ConfirmButton } from "./ConfirmButton";
 import { ReportDialog } from "./ReportDialog";
+import { AvatarButton } from "./AvatarButton";
 
 export function ContactsPanel() {
   const contacts = useStore((s) => s.contacts);
@@ -104,7 +104,7 @@ export function ContactsPanel() {
               <ConfirmButton
                 className="btn btn-quiet btn-small"
                 label="Remove"
-                confirmLabel="Remove?"
+                confirmLabel="Remove and delete your chat?"
                 onConfirm={() => contactAction("remove", c.username)}
               />
             </>
@@ -153,19 +153,16 @@ function Section({
       <ul className="list">
         {entries.map((c) => (
           <li key={c.username} className="contact">
+            <AvatarButton name={c.username} size={36} />
             {onOpen ? (
               <button className="contact-name" onClick={() => onOpen(c.username)} title={`Chat with ${c.username}`}>
-                <Avatar name={c.username} size={32} />
                 {c.username}
                 {c.presence?.online && <span className="online-dot" title="Online" />}
                 {c.boundaries && !c.boundaries.groups && <span className="tag">No groups</span>}
                 {c.boundaries && !c.boundaries.status && <span className="tag">Status hidden</span>}
               </button>
             ) : (
-              <span className="contact-name">
-                <Avatar name={c.username} size={32} />
-                {c.username}
-              </span>
+              <span className="contact-name">{c.username}</span>
             )}
             <span className="contact-actions">{children(c)}</span>
             {c.note && <p className="contact-note">{c.note}</p>}

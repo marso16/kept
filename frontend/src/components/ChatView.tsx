@@ -1,5 +1,7 @@
 import {
+  type CSSProperties,
   type ClipboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -30,8 +32,18 @@ import { joinGroupCall, useGroupCall } from "../groupcall";
 import { uploadFile } from "../api";
 import { humanSize } from "../files";
 import { MAX_VOICE_MS, type Recorder, micError, startRecording, voiceTime } from "../voice";
-import { clock, dayLabel, lastSeen, lastSeenShort, startOfDay } from "../format";
-import { chatOf, convoTitle, getState, mentionsMe, otherMember, setState, typingIn, useStore } from "../store";
+import { avatarColour, clock, dayLabel, lastSeen, lastSeenShort, startOfDay } from "../format";
+import {
+  chatColour,
+  chatOf,
+  convoTitle,
+  getState,
+  mentionsMe,
+  otherMember,
+  setState,
+  typingIn,
+  useStore,
+} from "../store";
 import {
   type Attachment,
   type Conversation,
@@ -46,7 +58,6 @@ import {
   fadeLabel,
 } from "../types";
 import { AttachmentList, Lightbox } from "./Attachments";
-import { Avatar } from "./Avatar";
 import { ConfirmButton } from "./ConfirmButton";
 import { GroupInfoDialog } from "./GroupDialogs";
 import { KeptDialog } from "./KeptDialog";
@@ -60,7 +71,9 @@ import {
   MoreIcon,
   PhoneIcon,
   PinIcon,
+  ReplyIcon,
   SendIcon,
+  SmileIcon,
   VideoIcon,
 } from "./Icons";
 import { GroupCallBanner } from "./GroupCallView";
@@ -70,6 +83,9 @@ import { RichText } from "./RichText";
 import { SchedulePicker, ScheduledStrip, whenLabel } from "./Schedule";
 import { startCall, useCall } from "../calls";
 import { useBackClose } from "../back";
+import { ColourDialog } from "./ColourDialog";
+import { AvatarButton } from "./AvatarButton";
+import { type MediaKind, type Quality, mediaKind, preparePhoto } from "../media";
 
 const MAX_CHARS = 4000;
 /** Messages from one person this close together are drawn as one group. */
@@ -150,6 +166,8 @@ function ChatScreen({ convo }: { convo: Conversation }) {
   const [menu, setMenu] = useState(false);
   const [shelf, setShelf] = useState(false);
   const [media, setMedia] = useState(false);
+  const [colouring, setColouring] = useState(false);
+  const colour = chatColour(convo, me);
   const call = useCall();
   const gc = useGroupCall();
   const busy = !!call || !!gc;
@@ -199,12 +217,19 @@ function ChatScreen({ convo }: { convo: Conversation }) {
     : {};
 
   return (
-    <section className={`chat${dragging ? " is-dropping" : ""}`} {...dropProps}>
+    <section
+      className={`chat${dragging ? " is-dropping" : ""}`}
+      style={{ "--chat": colour } as CSSProperties}
+      {...dropProps}
+    >
       <header className="chat-head">
         <button className="icon-btn back" onClick={closeChat} aria-label="Back to list">
           <BackIcon />
         </button>
-        <Avatar name={title} size={36} group={group} convoId={convo.id} />
+        <span className="chat-face">
+          <AvatarButton name={title} size={42} group={group} convoId={convo.id} color={colour} />
+          {contact?.presence?.online && <span className="online-dot" aria-label="Online" />}
+        </span>
         <div className="chat-who">
           <p className="chat-name">{title}</p>
           <p className={`chat-sub${typers.length ? " is-typing" : ""}${contact?.presence?.online ? " is-online" : ""}`}>
@@ -287,6 +312,16 @@ function ChatScreen({ convo }: { convo: Conversation }) {
             >
               Media
             </button>
+            <button
+              className="btn btn-quiet btn-small"
+              onClick={() => {
+                setMenu(false);
+                setColouring(true);
+              }}
+              title="This chat's colour on your devices"
+            >
+              Colour
+            </button>
             {group && (
               <button
                 className="btn btn-quiet btn-small"
@@ -313,7 +348,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
               <ConfirmButton
                 className="btn btn-quiet btn-small"
                 label="Block"
-                confirmLabel="Block them?"
+                confirmLabel="Block and delete this chat?"
                 onConfirm={() => {
                   void contactAction("block", peer);
                   closeChat();
@@ -355,6 +390,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
       {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} />}
       {shelf && <KeptDialog convo={convo} onClose={() => setShelf(false)} />}
       {media && <MediaDialog convo={convo} onClose={() => setMedia(false)} />}
+      {colouring && <ColourDialog convo={convo} current={colour} onClose={() => setColouring(false)} />}
     </section>
   );
 }
@@ -510,7 +546,7 @@ function MessageList({
       {!chat.loaded && !chat.messages.length && <p className="messages-note">Loading</p>}
       {chat.loaded && (chat.done || !chat.messages.length) && (
         <div className="messages-start">
-          <Avatar name={title} size={56} group={group} convoId={convo.id} />
+          <AvatarButton name={title} size={72} group={group} convoId={convo.id} color={chatColour(convo, me)} />
           <p className="messages-start-name">{title}</p>
           <p className="hint">
             {chat.messages.length
@@ -529,6 +565,9 @@ function MessageList({
           </p>
           {messages.map((m, i) => {
             const joined = joins(messages[i - 1], m);
+            // In groups, the sender's face sits beside the last of their run.
+            const next = messages[i + 1];
+            const face = group && m.from !== me ? (next && joins(m, next) ? "space" : "show") : null;
             const r = receipt(m);
             return (
               <Bubble
@@ -540,6 +579,7 @@ function MessageList({
                 members={members}
                 mentionsMe={group && m.from !== me && mentionsMe(m.body, me)}
                 isNew={lastAtOpen.current !== null && m.id > lastAtOpen.current}
+                face={face}
                 selected={selected === m.id}
                 canWrite={canWrite}
                 receipt={r}
@@ -596,6 +636,7 @@ function Bubble({
   members,
   mentionsMe: mentioned,
   isNew,
+  face,
   selected,
   canWrite,
   receipt,
@@ -613,6 +654,7 @@ function Bubble({
   members: string[];
   mentionsMe: boolean;
   isNew: boolean;
+  face: "show" | "space" | null;
   selected: boolean;
   canWrite: boolean;
   receipt: string | null;
@@ -641,6 +683,19 @@ function Bubble({
     .filter(Boolean)
     .join("\n");
   const [tray, setTray] = useState(false);
+  const trayRef = useRef<HTMLDivElement>(null);
+  // The reaction pill closes on a tap anywhere else.
+  useEffect(() => {
+    if (!tray) return;
+    const close = (e: PointerEvent) => {
+      if (!trayRef.current?.contains(e.target as Node)) setTray(false);
+    };
+    const timer = setTimeout(() => document.addEventListener("pointerdown", close));
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [tray]);
   const emoji =
     !message.deleted && !message.poll && !message.attachments.length && !quote ? emojiCount(message.body) : 0;
 
@@ -683,17 +738,95 @@ function Bubble({
     }
   }
 
+  // Phones: swipe a message right to reply; press and hold to react.
+  const canReact = canWrite && !message.deleted;
+  const SWIPE_AT = 56;
+  const [dx, setDx] = useState(0);
+  const drag = useRef<{ x: number; y: number; id: number; sideways: boolean | null } | null>(null);
+  const handled = useRef(false);
+  const press = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function stopPress() {
+    if (press.current) clearTimeout(press.current);
+    press.current = null;
+  }
+  function onPointerDown(e: ReactPointerEvent) {
+    if (e.pointerType !== "touch") return;
+    drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, sideways: null };
+    stopPress();
+    press.current = setTimeout(() => {
+      press.current = null;
+      if (!canReact) return;
+      handled.current = true;
+      navigator.vibrate?.(12);
+      setTray(true);
+    }, 450);
+  }
+  function onPointerMove(e: ReactPointerEvent) {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    const mx = e.clientX - d.x;
+    const my = e.clientY - d.y;
+    if (Math.abs(mx) > 8 || Math.abs(my) > 8) stopPress();
+    // Decide once whether this is a sideways swipe or a scroll.
+    if (d.sideways === null && (Math.abs(mx) > 10 || Math.abs(my) > 10)) {
+      d.sideways = mx > 0 && Math.abs(mx) > Math.abs(my) * 1.3;
+    }
+    if (d.sideways && canWrite && !message.deleted) {
+      const next = Math.min(90, mx * 0.7);
+      if (dx < SWIPE_AT && next >= SWIPE_AT) navigator.vibrate?.(8);
+      setDx(Math.max(0, next));
+    }
+  }
+  function onPointerEnd() {
+    stopPress();
+    const d = drag.current;
+    drag.current = null;
+    if (d?.sideways && dx >= SWIPE_AT) {
+      handled.current = true;
+      onReply();
+    }
+    setDx(0);
+  }
+
   return (
     <div
       id={`msg-${message.id}`}
-      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll ? " has-poll" : ""}${isNew ? " is-new" : ""}${emoji ? ` is-emoji${emoji > 1 ? " is-few" : ""}` : ""}`}
+      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll ? " has-poll" : ""}${isNew ? " is-new" : ""}${face ? " has-face" : ""}${emoji ? ` is-emoji${emoji > 1 ? " is-few" : ""}` : ""}`}
     >
-      {showName && <p className="msg-sender">{message.from}</p>}
-      <div className="msg-body">
+      {showName && (
+        <p className="msg-sender" style={{ "--who": avatarColour(message.from) } as CSSProperties}>
+          {message.from}
+        </p>
+      )}
+      <div
+        className={`msg-body${dx ? " is-swiping" : ""}`}
+        style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+      >
+        {dx > 0 && (
+          <span className="swipe-reply" style={{ opacity: Math.min(1, dx / SWIPE_AT) }} aria-hidden="true">
+            <ReplyIcon />
+          </span>
+        )}
+        {face === "show" && (
+          <span className="msg-face">
+            <AvatarButton name={message.from} size={30} />
+          </span>
+        )}
         <div
           className="bubble"
           title={hover}
-          onClick={onSelect}
+          onClick={() => {
+            // A swipe or a long press is not also a tap.
+            if (handled.current) {
+              handled.current = false;
+              return;
+            }
+            onSelect();
+          }}
           onDoubleClick={(e) => {
             e.preventDefault();
             love();
@@ -736,6 +869,20 @@ function Bubble({
             {message.edited_at && !message.deleted ? "edited " : ""}
             {clock(message.sent_at)}
           </span>
+          {canReact && (
+            <button
+              className="react-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setTray((t) => !t);
+              }}
+              aria-label="React"
+              aria-expanded={tray}
+              title="React"
+            >
+              <SmileIcon />
+            </button>
+          )}
         </div>
         {actions && (
           <div className="msg-actions">
@@ -779,7 +926,7 @@ function Bubble({
         )}
       </div>
       {tray && (
-        <div className="react-tray" role="group" aria-label="Pick a reaction">
+        <div className="react-tray" role="group" aria-label="Pick a reaction" ref={trayRef}>
           {QUICK_REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -822,7 +969,12 @@ function Bubble({
 /** A file being uploaded (or ready) for the next message. */
 interface Pending {
   key: number;
+  /** What was picked; `file` is what is being sent (smaller at Standard and HD). */
+  source: File;
   file: File;
+  kind: MediaKind;
+  /** The quality this upload was made at. */
+  quality: Quality;
   progress: number;
   /** Local preview for images, shown before the upload finishes. */
   preview: string | null;
@@ -852,6 +1004,7 @@ function Composer({
   // A draft left in this chat earlier comes back.
   const [text, setText] = useState(() => getState().drafts[convo.id] ?? "");
   const [pending, setPending] = useState<Pending[]>([]);
+  const [quality, setQuality] = useState<Quality>("standard");
   const [attachMenu, setAttachMenu] = useState(false);
   const [pollKind, setPollKind] = useState<Poll["kind"] | null>(null);
   const [scheduling, setScheduling] = useState(false);
@@ -1031,6 +1184,34 @@ function Composer({
     setPending((list) => list.map((p) => (p.key === key ? { ...p, ...patch } : p)));
   }
 
+  /** Prepares (photos get smaller) and uploads one file at a quality. */
+  function startUpload(key: number, source: File, kind: MediaKind, q: Quality) {
+    let aborted = false;
+    let abortUpload = () => {};
+    update(key, { quality: q, progress: 0, done: null, error: null, abort: () => ((aborted = true), abortUpload()) });
+    void (async () => {
+      const file = kind === "photo" ? await preparePhoto(source, q) : source;
+      if (aborted) return;
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        update(key, { error: `Larger than ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB` });
+        return;
+      }
+      const upload = uploadFile(
+        convo.id,
+        file,
+        (progress) => update(key, { progress }),
+        undefined,
+        kind === "video" && q !== "original" ? q : undefined,
+      );
+      abortUpload = upload.abort;
+      update(key, { file });
+      upload.promise.then(
+        (done) => update(key, { done, progress: 1 }),
+        (e: Error) => update(key, { error: e.message }),
+      );
+    })();
+  }
+
   function addFiles(files: File[]) {
     if (editing) {
       toast("Files cannot be added while editing a message.");
@@ -1039,21 +1220,40 @@ function Composer({
     const room = MAX_ATTACHMENTS_PER_MESSAGE - pending.length;
     if (files.length > room) toast(`A message can carry at most ${MAX_ATTACHMENTS_PER_MESSAGE} files.`);
     for (const file of files.slice(0, Math.max(room, 0))) {
-      if (file.size > MAX_ATTACHMENT_BYTES) {
+      const kind = mediaKind(file);
+      // Big photos and videos can still fit once made smaller; other files cannot.
+      if (file.size > MAX_ATTACHMENT_BYTES && (kind !== "photo" || quality === "original")) {
         toast(`${file.name} is larger than ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB.`);
         continue;
       }
       const key = ++pendingKey;
-      const upload = uploadFile(convo.id, file, (progress) => update(key, { progress }));
       const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
       setPending((list) => [
         ...list,
-        { key, file, progress: 0, preview, done: null, error: null, abort: upload.abort },
+        {
+          key,
+          source: file,
+          file,
+          kind,
+          quality,
+          progress: 0,
+          preview,
+          done: null,
+          error: null,
+          abort: () => {},
+        },
       ]);
-      upload.promise.then(
-        (done) => update(key, { done, progress: 1 }),
-        (e: Error) => update(key, { error: e.message }),
-      );
+      startUpload(key, file, kind, quality);
+    }
+  }
+
+  /** A new quality for photos and videos already attached: they are prepared again. */
+  function changeQuality(q: Quality) {
+    setQuality(q);
+    for (const p of pending) {
+      if (p.kind === "other" || p.quality === q) continue;
+      p.abort();
+      startUpload(p.key, p.source, p.kind, q);
     }
   }
 
@@ -1170,6 +1370,35 @@ function Composer({
         <p className="voice-sending">
           <MicIcon /> Sending voice message {Math.round(voiceProgress * 100)}%
         </p>
+      )}
+      {pending.some((p) => p.kind !== "other") && (
+        <div className="quality-bar" role="radiogroup" aria-label="Photo and video size">
+          {(
+            [
+              ["standard", "Standard"],
+              ["hd", "HD"],
+              ["original", "Original"],
+            ] as const
+          ).map(([q, label]) => (
+            <button
+              key={q}
+              type="button"
+              role="radio"
+              aria-checked={quality === q}
+              className="quality-option"
+              onClick={() => changeQuality(q)}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="quality-hint">
+            {quality === "standard"
+              ? "Smaller, quick to send"
+              : quality === "hd"
+                ? "Sharper, larger"
+                : "Exactly as it is"}
+          </span>
+        </div>
       )}
       {pending.length > 0 && (
         <ul className="pending">

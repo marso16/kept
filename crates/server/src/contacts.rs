@@ -351,7 +351,12 @@ pub async fn remove(state: &AppState, me: &User, username: &str) -> Result<(), A
         Some(r) if r.status == "declined" && r.requester_id == me.id => false,
         _ => return Err(AppError::NotFound("no such request or contact".into())),
     };
+    let were_contacts = row.as_ref().is_some_and(|r| r.status == "accepted");
     state.db.delete_contact(me.id, peer.id).await?;
+    // No longer contacts: the chat between them is deleted for both.
+    if were_contacts {
+        crate::conversations::delete_direct(state, me.id, peer.id).await?;
+    }
     notify(state, me.id, ServerEvent::ContactsChanged);
     if notify_peer {
         notify(state, peer.id, ServerEvent::ContactsChanged);
@@ -369,6 +374,8 @@ pub async fn block(state: &AppState, me: &User, username: &str) -> Result<(), Ap
         .db
         .put_contact(me.id, peer.id, "blocked", Some(me.id))
         .await?;
+    // Blocking deletes the chat between them, for both.
+    crate::conversations::delete_direct(state, me.id, peer.id).await?;
     notify(state, me.id, ServerEvent::ContactsChanged);
     Ok(())
 }

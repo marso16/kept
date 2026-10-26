@@ -136,3 +136,14 @@ export const PinIcon = () => (
     <path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" />
   </Icon>
 );
+export const SmileIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 14.5c1.8 2 5.2 2 7 0M9 9.5v.5M15 9.5v.5" />
+  </Icon>
+);
+export const ReplyIcon = () => (
+  <Icon>
+    <path d="M10 8L5 12l5 4M5.5 12H14a5 5 0 0 1 5 5v1" />
+  </Icon>
+);

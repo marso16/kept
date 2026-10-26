@@ -48,6 +48,9 @@ pub fn spawn(state: AppState) {
             if let Err(e) = state.db.delete_expired_sessions().await {
                 tracing::warn!("removing expired sessions: {e}");
             }
+            if let Err(e) = crate::conversations::sweep_chats_without_contact(&state).await {
+                tracing::warn!("removing chats between people who are no longer contacts: {e:?}");
+            }
             if let Err(e) = state.db.delete_dead_invites().await {
                 tracing::warn!("removing old invite links: {e}");
             }

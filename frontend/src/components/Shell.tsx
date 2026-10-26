@@ -1,7 +1,8 @@
-import { type ComponentType, useEffect } from "react";
+import { type ComponentType, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { type Panel, setState, useStore } from "../store";
 import { CallBar } from "./CallBar";
 import { GroupCallView } from "./GroupCallView";
+import { PictureViewer } from "./PictureViewer";
 import { UpdateBanner } from "./UpdateBanner";
 import { ShareDialog } from "./ShareDialog";
 import { ChatsPanel } from "./ChatsPanel";
@@ -27,6 +28,10 @@ export function Shell() {
   const moderator = useStore((s) => s.profile?.is_admin ?? false);
   const nav = moderator ? [...NAV, MODERATOR_NAV] : NAV;
   const unread = useStore((s) => Object.values(s.convos).reduce((n, c) => n + c.unread, 0));
+  const swipe = usePageSwipe(
+    nav.map((n) => n.panel),
+    panel,
+  );
 
   useEffect(() => {
     document.title = unread ? `(${unread}) Kept` : "Kept";
@@ -61,21 +66,34 @@ export function Shell() {
         </div>
       </nav>
 
-      <aside className="panel">
+      <aside
+        className="panel"
+        onPointerDown={swipe.down}
+        onPointerMove={swipe.move}
+        onPointerUp={swipe.up}
+        onPointerCancel={swipe.cancel}
+      >
         {/* Phones: the rail is a bottom bar, so the name sits on top instead. */}
         <div className="brand-bar">
           <Wordmark size={20} />
         </div>
-        {panel === "chats" && <ChatsPanel />}
-        {panel === "contacts" && <ContactsPanel />}
-        {panel === "profile" && <ProfilePanel />}
-        {panel === "reports" && moderator && <ReportsPanel />}
+        <div
+          key={panel}
+          className={`panel-page${swipe.from ? ` from-${swipe.from}` : ""}`}
+          style={swipe.dx ? { transform: `translateX(${swipe.dx}px)` } : undefined}
+        >
+          {panel === "chats" && <ChatsPanel />}
+          {panel === "contacts" && <ContactsPanel />}
+          {panel === "profile" && <ProfilePanel />}
+          {panel === "reports" && moderator && <ReportsPanel />}
+        </div>
       </aside>
 
       <main className="main">{current ? <ChatView key={current} id={current} /> : <Empty />}</main>
       <CallBar />
       <GroupCallView />
       <ShareDialog />
+      <PictureViewer />
     </div>
   );
 }
@@ -83,11 +101,64 @@ export function Shell() {
 function Empty() {
   return (
     <div className="empty">
-      <p className="eyebrow">No conversation open</p>
-      <p className="empty-title">Pick a chat, or add someone from Contacts.</p>
+      <span className="empty-art">
+        <Logo size={64} />
+      </span>
+      <p className="empty-title">Pick a chat to start talking, or add someone from Contacts.</p>
       <button className="btn" onClick={() => setState({ panel: "contacts" })}>
         Go to contacts
       </button>
     </div>
   );
+}
+
+/**
+ * Phones: swipe left or right on a section (Chats, Contacts, Profile) to move
+ * to the next one. A mostly vertical swipe still scrolls.
+ */
+function usePageSwipe(order: Panel[], panel: Panel) {
+  const [dx, setDx] = useState(0);
+  const [from, setFrom] = useState<"left" | "right" | null>(null);
+  const start = useRef<{ x: number; y: number; id: number; sideways: boolean | null } | null>(null);
+  const phone = () => window.matchMedia("(max-width: 760px)").matches;
+
+  function down(e: ReactPointerEvent) {
+    if (e.pointerType !== "touch" || !phone()) return;
+    // Sliders, the crop frame and text boxes keep their own gestures.
+    if ((e.target as Element).closest("input, textarea, [role=slider], .crop-frame")) return;
+    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, sideways: null };
+  }
+  function move(e: ReactPointerEvent) {
+    const s = start.current;
+    if (!s || e.pointerId !== s.id) return;
+    const mx = e.clientX - s.x;
+    const my = e.clientY - s.y;
+    if (s.sideways === null && (Math.abs(mx) > 12 || Math.abs(my) > 12)) {
+      s.sideways = Math.abs(mx) > Math.abs(my) * 1.4;
+    }
+    if (!s.sideways) return;
+    const i = order.indexOf(panel);
+    // Resist at the ends, where there is nowhere to go.
+    const edge = (mx > 0 && i === 0) || (mx < 0 && i === order.length - 1);
+    setDx(mx * (edge ? 0.15 : 0.35));
+  }
+  function up(e: ReactPointerEvent) {
+    const s = start.current;
+    start.current = null;
+    setDx(0);
+    if (!s?.sideways) return;
+    const mx = e.clientX - s.x;
+    if (Math.abs(mx) < 70) return;
+    const i = order.indexOf(panel);
+    const next = order[i + (mx < 0 ? 1 : -1)];
+    if (!next) return;
+    navigator.vibrate?.(6);
+    setFrom(mx < 0 ? "right" : "left");
+    setState({ panel: next, current: null });
+  }
+  function cancel() {
+    start.current = null;
+    setDx(0);
+  }
+  return { dx, from, down, move, up, cancel };
 }

@@ -60,6 +60,19 @@ export function userAvatar(s: State, username: string): number | null {
   return memo.versions.get(username) ?? null;
 }
 
+/** A person's about line, from whatever lists we have them in. */
+export function userAbout(s: State, username: string): string | null {
+  if (username === s.session?.username) return s.profile?.about ?? null;
+  for (const c of [...s.contacts.contacts, ...s.contacts.incoming]) {
+    if (c.username === username && c.about) return c.about;
+  }
+  for (const c of Object.values(s.convos)) {
+    const m = c.members.find((x) => x.username === username);
+    if (m?.about) return m.about;
+  }
+  return null;
+}
+
 /** On sign-out. */
 export function clearAvatars() {
   for (const url of loaded.values()) url.then(URL.revokeObjectURL, () => {});

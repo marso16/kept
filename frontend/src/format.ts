@@ -1,12 +1,33 @@
 // Small display helpers.
 
-/** Flat, muted avatar colours. Picked per name so a person always gets the same one. */
-const AVATAR_COLOURS = ["#7a5c3e", "#3f6e5a", "#8c4a5b", "#9a7b2f", "#4d6f78", "#6e6a3a", "#a0522d", "#5a5f6b"];
+/**
+ * The chat palette: warm, earthy colours that all carry white text at 4.5:1.
+ * People get one from their name, chats one from their name or their own
+ * choice (CHAT_COLORS on the server; the Android ringing screen copies the
+ * hex values).
+ */
+export const PALETTE = {
+  coral: "#C9502F",
+  teal: "#1F7A80",
+  moss: "#3F7A57",
+  ochre: "#9A6A12",
+  clay: "#A4553A",
+  olive: "#5E6B3A",
+  rose: "#A0485C",
+  slate: "#4D6876",
+} as const;
 
-export function avatarColour(name: string): string {
+export type PaletteName = keyof typeof PALETTE;
+const NAMES = Object.keys(PALETTE) as PaletteName[];
+
+export function paletteName(name: string): PaletteName {
   let h = 0;
   for (const ch of name.toLowerCase()) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
-  return AVATAR_COLOURS[h % AVATAR_COLOURS.length];
+  return NAMES[h % NAMES.length];
+}
+
+export function avatarColour(name: string): string {
+  return PALETTE[paletteName(name)];
 }
 
 export const initial = (name: string) => ([...name][0] ?? "?").toUpperCase();

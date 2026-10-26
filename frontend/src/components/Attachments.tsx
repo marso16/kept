@@ -71,6 +71,16 @@ function FileRow({ file }: { file: Attachment }) {
   );
 }
 
+/** Squeezes a waveform into `count` bars, keeping the peaks. */
+function fewer(bars: number[], count: number): number[] {
+  if (bars.length <= count) return bars;
+  return Array.from({ length: count }, (_, i) => {
+    const from = Math.floor((i * bars.length) / count);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * bars.length) / count));
+    return Math.max(...bars.slice(from, to));
+  });
+}
+
 /** Play and pause, a waveform to tap or drag to a moment, the time, and the speed. */
 function VoicePlayer({ file, voice }: { file: Attachment; voice: Voice }) {
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -78,7 +88,9 @@ function VoicePlayer({ file, voice }: { file: Attachment; voice: Voice }) {
   const [position, setPosition] = useState(0);
   const [speed, setSpeed] = useState(savedSpeed);
   const duration = voice.duration_ms;
-  const bars = voice.waveform.length ? voice.waveform : Array<number>(40).fill(60);
+  const bars = fewer(voice.waveform.length ? voice.waveform : Array<number>(28).fill(60), 28);
+  // Longer messages get a little more room, within a compact range.
+  const width = Math.round(180 + Math.min(duration / 1000, 60) * 1.2);
 
   // Smooth progress while playing; stop and free the element when the message goes away.
   useEffect(() => {
@@ -162,7 +174,7 @@ function VoicePlayer({ file, voice }: { file: Attachment; voice: Voice }) {
   const played = position / duration;
   const active = state === "playing" || state === "paused";
   return (
-    <div className="voice" onClick={(e) => e.stopPropagation()}>
+    <div className="voice" style={{ width }} onClick={(e) => e.stopPropagation()}>
       <button
         className="voice-play"
         onClick={() => void toggle()}

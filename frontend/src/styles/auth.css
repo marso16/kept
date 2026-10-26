@@ -1,57 +1,74 @@
 .auth {
   min-height: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  background: var(--paper);
 }
 
+/* The pitch: a warm coloured panel with soft rounded corners inside the page. */
 .auth-pitch {
-  background: var(--rail);
-  color: var(--rail-ink);
-  padding: 40px clamp(24px, 5vw, 72px);
+  margin: 14px 0 14px 14px;
+  border-radius: 32px;
+  background: color-mix(in srgb, var(--signal) 88%, #000);
+  color: #fff8f3;
+  padding: 40px clamp(24px, 5vw, 64px);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 48px;
-  /* Faint ledger rules, like a notebook page. */
-  background-image: repeating-linear-gradient(to bottom, transparent 0 35px, rgba(233, 228, 214, 0.06) 35px 36px);
+  gap: 40px;
+  overflow: hidden;
+}
+.auth-pitch .wordmark-text {
+  color: #fff8f3;
 }
 .auth-pitch h1 {
-  font-size: clamp(36px, 5vw, 64px);
-  line-height: 1.02;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-  max-width: 11ch;
+  font-size: clamp(36px, 5vw, 60px);
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  max-width: 12ch;
 }
 .auth-points {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 14px;
-  max-width: 440px;
+  gap: 12px;
+  max-width: 460px;
 }
 .auth-points li {
-  display: grid;
-  grid-template-columns: 40px 1fr;
-  padding-top: 14px;
-  border-top: 1px solid rgba(233, 228, 214, 0.18);
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px 16px 12px 12px;
+  border-radius: 20px 20px 20px 6px;
+  background: rgba(255, 255, 255, 0.12);
   font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
 }
 .auth-points span {
-  font: 500 12px/1.9 var(--mono);
-  color: var(--signal);
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff8f3;
+  color: color-mix(in srgb, var(--signal) 88%, #000);
+  font: 800 12px/1 var(--sans);
 }
 
-/* Logo and name: the bookmark in the text colour, the name in spaced mono. */
+/* Logo and name. */
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
 }
 .wordmark-text {
-  font: 600 16px/1 var(--mono);
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
+  font: 800 19px/1 var(--sans);
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 .logo {
   display: block;
@@ -66,57 +83,77 @@
 .auth-form {
   width: min(380px, 100%);
 }
+.auth-form .input {
+  border-radius: 14px;
+}
+/* Sign in / create account: a pill toggle. */
 .tabs {
   display: flex;
-  border-bottom: var(--line) solid var(--rule-soft);
-  margin-bottom: 26px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--pill);
+  background: var(--paper-2);
+  margin-bottom: 24px;
 }
 .tab {
-  padding: 10px 2px;
-  margin-right: 22px;
-  margin-bottom: calc(var(--line) * -1);
-  border-bottom: 3px solid transparent;
-  font-weight: 500;
+  flex: 1;
+  padding: 9px 14px;
+  border-radius: var(--pill);
+  font-weight: 700;
   color: var(--ink-3);
+  transition:
+    background 0.12s,
+    color 0.12s;
 }
 .tab[aria-selected="true"] {
   color: var(--ink);
-  border-bottom-color: var(--signal);
+  background: var(--card);
+  box-shadow: var(--press-shadow);
 }
 .auth-form .hint {
   margin: -6px 0 6px;
 }
 .auth-form .btn-block {
-  padding: 13px;
+  min-height: 48px;
   margin-top: 4px;
+  font-size: 15px;
 }
 
 @media (max-width: 760px) {
   .auth {
     grid-template-columns: 1fr;
+    align-content: start;
   }
   .auth-pitch {
-    gap: 24px;
-    padding: 28px 20px;
+    margin: 12px 12px 0;
+    gap: 20px;
+    padding: 24px 22px 26px;
+    border-radius: 26px;
+  }
+  .auth-pitch h1 {
+    font-size: 32px;
   }
   .auth-points {
     display: none;
+  }
+  .auth-panel {
+    place-items: start center;
+    padding: 24px 18px 32px;
   }
 }
 
 .auth-privacy {
   display: inline-block;
-  margin-top: 22px;
-  font: 12px/1.4 var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin-top: 6px;
+  margin-right: 16px;
+  font-size: 13.5px;
+  font-weight: 600;
   color: inherit;
-  opacity: 0.75;
+  opacity: 0.85;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .auth-privacy:hover {
-  color: var(--signal);
   opacity: 1;
 }
 
@@ -129,16 +166,19 @@
 .privacy-head {
   position: sticky;
   top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 24px;
-  background: var(--paper);
-  border-bottom: var(--line) solid var(--edge);
+  padding: 12px 24px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 1px 0 var(--rule-soft);
 }
 .privacy-head a:first-child {
   color: inherit;
+  text-decoration: none;
 }
 .privacy-body {
   max-width: 720px;
@@ -147,10 +187,10 @@
 }
 .privacy-body h1 {
   margin: 6px 0 14px;
-  font-size: clamp(28px, 5vw, 40px);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  font-size: clamp(30px, 5vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
 }
 .privacy-lead {
   font-size: 17px;
@@ -159,23 +199,19 @@
 }
 .privacy-points {
   display: grid;
-  gap: 18px;
+  gap: 16px;
   margin-top: 32px;
 }
 .privacy-points > div {
   background: var(--card);
-  border: var(--line) solid var(--edge);
-  border-radius: var(--radius);
-  box-shadow: var(--hard-shadow);
-  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--press-shadow);
+  padding: 20px 22px;
 }
 .privacy-points h2 {
-  font: 500 12px/1.4 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding-bottom: 8px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--edge);
+  font: 800 18px/1.3 var(--sans);
+  letter-spacing: -0.01em;
+  margin-bottom: 6px;
 }
 .privacy-points ul {
   list-style: none;
@@ -184,26 +220,26 @@
 }
 .privacy-points li {
   position: relative;
-  padding: 9px 0 9px 20px;
+  padding: 9px 0 9px 22px;
   border-bottom: 1px solid var(--rule-soft);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 .privacy-points li:last-child {
   border-bottom: 0;
 }
-/* A small vermilion square instead of a round bullet. */
 .privacy-points li::before {
   content: "";
   position: absolute;
-  left: 0;
+  left: 2px;
   top: 17px;
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   background: var(--signal);
 }
 @media (max-width: 760px) {
   .privacy-head {
-    padding: 12px 16px;
+    padding: 10px 16px;
   }
   .privacy-body {
     padding: 28px 16px 48px;

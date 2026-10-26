@@ -17,17 +17,17 @@
     </style>
 
 
-    <!-- While the app starts: Kept's mark on ink. -->
+    <!-- While the app starts: Kept's mark on the app's paper (dark at night). -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenBackground">@color/paper</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:windowBackground">@drawable/launch_screen</item>
     </style>
     <!-- The ringing screen: dark, no title bar. -->
     <style name="Theme.Kept.Call" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowBackground">@color/ic_launcher_background</item>
-        <item name="android:statusBarColor">@color/ic_launcher_background</item>
-        <item name="android:navigationBarColor">@color/ic_launcher_background</item>
+        <item name="android:windowBackground">@color/call_ground</item>
+        <item name="android:statusBarColor">@color/call_ground</item>
+        <item name="android:navigationBarColor">@color/call_ground</item>
     </style>
 </resources>

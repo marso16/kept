@@ -1,5 +1,14 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { addMember, createGroup, errorText, leaveGroup, removeMember, renameGroup, setGroupAvatar } from "../actions";
+import {
+  addMember,
+  createGroup,
+  errorText,
+  leaveGroup,
+  removeMember,
+  renameGroup,
+  setDescription,
+  setGroupAvatar,
+} from "../actions";
 import { useStore } from "../store";
 import type { Conversation } from "../types";
 import { Avatar } from "./Avatar";
@@ -7,6 +16,7 @@ import { ConfirmButton } from "./ConfirmButton";
 import { PictureButtons } from "./PictureButtons";
 import { CloseIcon } from "./Icons";
 import { useBackClose } from "../back";
+import { AvatarButton } from "./AvatarButton";
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useBackClose(onClose);
@@ -108,7 +118,7 @@ export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClo
     <Dialog title="Group info" onClose={onClose}>
       <p className="eyebrow">Group</p>
       <div className="group-picture">
-        <Avatar name={convo.title ?? "Group"} size={64} group convoId={convo.id} />
+        <AvatarButton name={convo.title ?? "Group"} size={64} group convoId={convo.id} />
         {owner ? (
           <PictureButtons hasPicture={!!convo.avatar} onPick={(file) => setGroupAvatar(convo.id, file)} />
         ) : (
@@ -131,6 +141,11 @@ export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClo
       ) : (
         <h2>{convo.title}</h2>
       )}
+      {owner ? (
+        <DescriptionEditor convo={convo} />
+      ) : (
+        convo.description && <p className="group-description">{convo.description}</p>
+      )}
 
       <h3 className="section-title">
         Members <span className="section-count">{convo.members.length}</span>
@@ -139,7 +154,7 @@ export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClo
         {convo.members.map((m) => (
           <li key={m.username} className="contact">
             <span className="contact-name">
-              <Avatar name={m.username} size={28} />
+              <AvatarButton name={m.username} size={32} />
               {m.username === me ? `${m.username} (you)` : m.username}
               {m.role === "owner" && <span className="tag">Owner</span>}
             </span>
@@ -195,5 +210,39 @@ export function GroupInfoDialog({ convo, onClose }: { convo: Conversation; onClo
       </div>
       {owner && <p className="hint">If you leave, the longest-standing member becomes the owner.</p>}
     </Dialog>
+  );
+}
+
+/** The owner's description of the group, shown in its info and full-screen picture. */
+function DescriptionEditor({ convo }: { convo: Conversation }) {
+  const current = convo.description ?? "";
+  const [text, setText] = useState(current);
+  const changed = text.trim() !== current.trim();
+  return (
+    <form
+      className="dialog-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (changed) void setDescription(convo.id, text);
+      }}
+    >
+      <label className="field-label" htmlFor="group-description">
+        Description
+      </label>
+      <textarea
+        id="group-description"
+        className="input"
+        rows={2}
+        value={text}
+        maxLength={300}
+        placeholder="What this group is for"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="card-actions">
+        <button className="btn btn-small" disabled={!changed}>
+          Save description
+        </button>
+      </div>
+    </form>
   );
 }

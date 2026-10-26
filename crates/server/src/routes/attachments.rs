@@ -22,6 +22,8 @@ pub struct UploadParams {
     voice_ms: Option<i32>,
     /// ...and the waveform as comma-separated bar heights (0 to 255).
     waveform: Option<String>,
+    /// Videos: "standard" or "hd" re-encodes smaller; absent sends the original.
+    quality: Option<String>,
 }
 
 /// The file is the raw request body; its name comes in `?name=` and its type
@@ -43,8 +45,23 @@ pub async fn upload(
         }),
         None => None,
     };
-    let attachment =
-        attachments::upload(&state, &auth.user, id, &name, mime, voice, body.to_vec()).await?;
+    let quality = params
+        .quality
+        .as_deref()
+        .and_then(crate::video::Quality::parse);
+    let attachment = attachments::upload(
+        &state,
+        &auth.user,
+        id,
+        attachments::UploadInfo {
+            name: &name,
+            claimed_mime: mime,
+            voice,
+            quality,
+        },
+        body.to_vec(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(attachment)))
 }
 

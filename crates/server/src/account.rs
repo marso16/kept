@@ -158,6 +158,7 @@ pub async fn export(state: &AppState, user: &User) -> Result<Vec<u8>, AppError> 
             is_admin: crate::reports::is_admin(state, user),
             show_read_receipts,
             avatar: state.db.avatar_version(user.id).await?,
+            about: state.db.about(user.id).await?,
         },
         contacts,
         conversations,

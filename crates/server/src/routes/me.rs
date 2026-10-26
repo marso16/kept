@@ -19,6 +19,7 @@ pub(crate) async fn profile(state: &AppState, user: User) -> Result<Json<Profile
         state.db.profile_fields(user.id).await?;
     let is_admin = crate::reports::is_admin(state, &user);
     let avatar = state.db.avatar_version(user.id).await?;
+    let about = state.db.about(user.id).await?;
     Ok(Json(Profile {
         handle: format_handle(&user.username, discriminator),
         username: user.username,
@@ -27,6 +28,7 @@ pub(crate) async fn profile(state: &AppState, user: User) -> Result<Json<Profile
         is_admin,
         show_read_receipts,
         avatar,
+        about,
     }))
 }
 

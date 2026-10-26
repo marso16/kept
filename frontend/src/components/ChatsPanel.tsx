@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { errorText, openChat, openMessage } from "../actions";
 import { api } from "../api";
 import { listTime } from "../format";
 import { voiceTime } from "../voice";
-import { convoTitle, setState, useStore } from "../store";
+import { chatColour, convoTitle, otherMember, setState, useStore } from "../store";
 import type { Conversation, Message } from "../types";
 import { Avatar } from "./Avatar";
 import { NewGroupDialog } from "./GroupDialogs";
@@ -15,6 +15,7 @@ export function ChatsPanel() {
   const drafts = useStore((s) => s.drafts);
   const groupCalls = useStore((s) => s.groupCalls);
   const me = useStore((s) => s.session?.username);
+  const online = useStore((s) => s.contacts.contacts);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [hits, setHits] = useState<Message[] | null>(null);
@@ -53,10 +54,10 @@ export function ChatsPanel() {
     <>
       <header className="panel-head panel-head-row">
         <div>
-          <p className="eyebrow">Inbox</p>
+          <p className="eyebrow">{greeting()}</p>
           <h2>Chats</h2>
         </div>
-        <button className="btn btn-small" onClick={() => setCreating(true)}>
+        <button className="btn btn-small btn-primary" onClick={() => setCreating(true)}>
           New group
         </button>
       </header>
@@ -94,9 +95,16 @@ export function ChatsPanel() {
             <li key={c.id}>
               <button
                 className={`row${c.id === current ? " is-active" : ""}${c.unread ? " is-unread" : ""}`}
+                style={{ "--chat": chatColour(c, me) } as CSSProperties}
                 onClick={() => openChat(c.id)}
               >
-                <Avatar name={title} group={c.kind === "group"} convoId={c.id} />
+                <span className="chat-face">
+                  <Avatar name={title} size={52} group={c.kind === "group"} convoId={c.id} color={chatColour(c, me)} />
+                  {c.kind === "direct" &&
+                    online.some((x) => x.username === otherMember(c, me) && x.presence?.online) && (
+                      <span className="online-dot" aria-label="Online" />
+                    )}
+                </span>
                 <span className="row-main">
                   <span className="row-top">
                     <span className="row-name">{title}</span>
@@ -168,6 +176,12 @@ export function ChatsPanel() {
       {creating && <NewGroupDialog onClose={() => setCreating(false)} />}
     </>
   );
+}
+
+/** "Good evening, Ana": a warmer top for the list. */
+function greeting(): string {
+  const hour = new Date().getHours();
+  return hour < 5 ? "Up late?" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
 function preview(c: Conversation, me: string | undefined): string {

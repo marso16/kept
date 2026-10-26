@@ -416,6 +416,8 @@ export function onCallEvent(event: ServerEvent) {
       if (call?.id === event.call_id) return; // sent again after a reconnect
       if (call) return; // the server marks us busy for anyone else
       offer = event.sdp;
+      // Tell the caller this device rings, so they see "Ringing" rather than "Calling".
+      send({ type: "call_ringing_ack", call_id: event.call_id });
       setCall({
         id: event.call_id,
         conversationId: event.conversation_id,

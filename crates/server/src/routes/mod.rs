@@ -49,6 +49,11 @@ pub fn router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(MAX_AVATAR_UPLOAD_BYTES + 1024))
                 .delete(avatars::remove_mine),
         )
+        .route("/api/me/about", put(avatars::set_about))
+        .route(
+            "/api/conversations/{id}/description",
+            put(avatars::set_description),
+        )
         .route("/api/avatars/users/{username}", get(avatars::user))
         .route("/api/avatars/groups/{id}", get(avatars::group))
         .route(
@@ -106,6 +111,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/conversations/{id}/read", post(messages::read))
         .route("/api/conversations/{id}/fade", put(messages::set_fade))
+        .route("/api/conversations/{id}/color", put(messages::set_color))
         .route("/api/conversations/{id}/kept", get(messages::kept))
         .route("/api/conversations/{id}/media", get(messages::media))
         .route("/api/conversations/{id}/polls", post(messages::create_poll))
@@ -174,6 +180,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/ws-ticket", post(ws::ticket))
         .route("/api/calls/ice", get(ws::ice_servers))
         .route("/api/calls/decline", post(ws::decline_from_phone))
+        .route("/api/calls/ringing", post(ws::ringing_from_phone))
         .route("/ws", get(ws::handler))
         .route("/download/{name}", get(web::download))
         .fallback(web::serve)

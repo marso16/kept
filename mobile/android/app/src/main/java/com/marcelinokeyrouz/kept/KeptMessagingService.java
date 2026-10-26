@@ -88,7 +88,7 @@ public class KeptMessagingService extends FirebaseMessagingService {
             context, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_kept)
-            .setColor(0xFFD9480F)
+            .setColor(0xFFC9502F)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))

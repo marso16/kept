@@ -61,11 +61,13 @@ pub fn inspect(bytes: &[u8]) -> Option<Image> {
     })
 }
 
-/// Side of a profile picture, in pixels.
+/// Side of a profile picture in lists, and of the copy shown full screen.
 const AVATAR_SIDE: u32 = 256;
+const AVATAR_LARGE_SIDE: u32 = 1080;
 
-/// A profile picture: the middle square of the image, upright, as a small JPEG.
-pub fn avatar(bytes: &[u8]) -> Option<Vec<u8>> {
+/// A profile picture: the middle square of the image, upright, as a small
+/// JPEG for lists and a larger one for viewing it full screen.
+pub fn avatar(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let decoded = decode(bytes)?;
     let mut image = decoded.small;
     image.apply_orientation(decoded.orientation);
@@ -76,16 +78,19 @@ pub fn avatar(bytes: &[u8]) -> Option<Vec<u8>> {
         side,
         side,
     );
-    let small = square.resize_exact(
-        AVATAR_SIDE.min(side),
-        AVATAR_SIDE.min(side),
-        image::imageops::FilterType::Lanczos3,
-    );
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, 85)
-        .encode_image(&flatten_on_white(&small))
-        .ok()?;
-    Some(jpeg)
+    let encode = |target: u32, quality: u8| -> Option<Vec<u8>> {
+        let sized = square.resize_exact(
+            target.min(side),
+            target.min(side),
+            image::imageops::FilterType::Lanczos3,
+        );
+        let mut jpeg = Vec::new();
+        JpegEncoder::new_with_quality(&mut jpeg, quality)
+            .encode_image(&flatten_on_white(&sized))
+            .ok()?;
+        Some(jpeg)
+    };
+    Some((encode(AVATAR_SIDE, 85)?, encode(AVATAR_LARGE_SIDE, 86)?))
 }
 
 /// An image decoded small enough to work with, and how to turn it upright.
@@ -233,9 +238,12 @@ mod tests {
 
     #[test]
     fn avatars_are_small_squares() {
-        let jpeg = avatar(&jpeg(1200, 800)).unwrap();
-        let image = image::load_from_memory(&jpeg).unwrap();
+        let (small, large) = avatar(&jpeg(1200, 800)).unwrap();
+        let image = image::load_from_memory(&small).unwrap();
         assert_eq!((image.width(), image.height()), (AVATAR_SIDE, AVATAR_SIDE));
+        let image = image::load_from_memory(&large).unwrap();
+        assert_eq!(image.width(), image.height());
+        assert!(image.width() > AVATAR_SIDE);
         assert!(avatar(b"not an image").is_none());
     }
 

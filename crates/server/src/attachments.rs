@@ -80,13 +80,20 @@ fn check_voice(voice: &Voice, mime: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// What came with an uploaded file besides its bytes.
+pub struct UploadInfo<'a> {
+    pub name: &'a str,
+    pub claimed_mime: Option<&'a str>,
+    pub voice: Option<Voice>,
+    /// Videos: re-encode smaller; None keeps the original.
+    pub quality: Option<crate::video::Quality>,
+}
+
 pub async fn upload(
     state: &AppState,
     me: &User,
     conversation_id: i64,
-    name: &str,
-    claimed_mime: Option<&str>,
-    voice: Option<Voice>,
+    info: UploadInfo<'_>,
     bytes: Vec<u8>,
 ) -> Result<Attachment, AppError> {
     let storage = storage(state)?;
@@ -106,6 +113,32 @@ pub async fn upload(
         return Err(AppError::TooManyRequests);
     }
     can_write(state, me, conversation_id).await?;
+    let UploadInfo {
+        name,
+        claimed_mime,
+        voice,
+        quality,
+    } = info;
+
+    // Standard or HD video: a smaller MP4 replaces the upload, when it is smaller.
+    let mut bytes = bytes;
+    let mut name = name.to_owned();
+    let mut claimed_mime = claimed_mime.map(str::to_owned);
+    let is_video = claimed_mime
+        .as_deref()
+        .is_some_and(|m| m.starts_with("video/"));
+    if let (true, Some(quality)) = (is_video, quality)
+        && let Some(smaller) = crate::video::compress(&bytes, quality).await
+    {
+        bytes = smaller;
+        claimed_mime = Some("video/mp4".into());
+        let stem = name
+            .rsplit_once('.')
+            .map_or(name.as_str(), |(stem, _)| stem);
+        name = format!("{stem}.mp4");
+    }
+    let claimed_mime = claimed_mime.as_deref();
+    let name = name.as_str();
 
     let bytes = Arc::new(bytes);
     let image = {

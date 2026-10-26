@@ -116,6 +116,8 @@ export interface ReplyPreview {
 export const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 export interface Member {
+  /** A short line about this person. */
+  about?: string | null;
   username: string;
   role: "owner" | "member";
   /** Newest message this member has read (0 when not shared with you). */
@@ -127,6 +129,10 @@ export interface Member {
 }
 
 export interface Conversation {
+  /** Groups: what the group is about. */
+  description?: string | null;
+  /** My colour for this chat (a palette name); absent: chosen from its name. */
+  color?: string | null;
   id: number;
   kind: "direct" | "group";
   /** Group name; null for direct chats (use the other member's name). */
@@ -179,6 +185,8 @@ export interface AuthResponse {
 }
 
 export interface Profile {
+  /** A short line about this person. */
+  about?: string | null;
   username: string;
   /** "name.1234": the only way others can find you. */
   handle: string;
@@ -236,6 +244,8 @@ export interface ReportView {
 }
 
 export interface ContactEntry {
+  /** A short line about this person. */
+  about?: string | null;
   username: string;
   since: number;
   /** Only for contacts, and only when both of you share it. */

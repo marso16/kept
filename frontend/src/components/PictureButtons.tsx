@@ -5,7 +5,7 @@ import { CloseIcon } from "./Icons";
 import { useBackClose } from "../back";
 
 /** Side of the square sent to the server; it makes its own smaller copy. */
-const OUTPUT_SIDE = 512;
+const OUTPUT_SIDE = 1080;
 const MAX_ZOOM = 4;
 
 /** "Change picture" and "Remove" for a profile or group picture, with a crop step. */

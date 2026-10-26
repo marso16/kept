@@ -15,6 +15,8 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(KeptPushPlugin.class);
         registerPlugin(KeptSharePlugin.class);
+        registerPlugin(KeptSecurePlugin.class);
+        registerPlugin(KeptFilesPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

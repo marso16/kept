@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Kept's paper, behind the app while it loads. -->
-    <color name="paper">#F2EEE3</color>
+    <!-- Kept's paper (light) behind the app while it starts and loads; values-night has the dark one. -->
+    <color name="paper">#F7F4EF</color>
+    <color name="ink">#1E1D1B</color>
+    <color name="call_ground">#141513</color>
 </resources>

@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Kept: a bookmark (what you keep) on ink, with the signal-colour square pinned to its corner. -->
-  <rect width="32" height="32" fill="#1b1a17"/>
-  <path d="M9 6h14v20l-7-5.5L9 26z" fill="#f2eee3"/>
-  <rect x="19.5" y="3" width="7" height="7" fill="#d9480f"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Kept: a speech bubble holding a bookmark, a message you keep. -->
+  <path d="M20 6h24a16 16 0 0 1 16 16v14a16 16 0 0 1-16 16H24l-11 8.5a1.5 1.5 0 0 1-2.4-1.2V50.4A16 16 0 0 1 4 36V22A16 16 0 0 1 20 6z" fill="#C9502F"/>
+  <path d="M24.5 17h15a1.5 1.5 0 0 1 1.5 1.5v21.2a1 1 0 0 1-1.6.8L32 35l-7.4 5.5a1 1 0 0 1-1.6-.8V18.5a1.5 1.5 0 0 1 1.5-1.5z" fill="#ffffff"/>
 </svg>

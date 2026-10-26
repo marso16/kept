@@ -114,6 +114,8 @@ struct Call {
     offer: String,
     video: bool,
     answered: bool,
+    /// The caller was told it rings (once, from the first device that does).
+    ringing: bool,
     /// Lets the callee's phone decline from its ringing screen without
     /// signing in (it travels only inside the encrypted call notification).
     decline_secret: String,
@@ -212,18 +214,63 @@ fn random_secret() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The callee's device is ringing: tell the caller, once.
+fn mark_ringing(
+    state: &AppState,
+    call_id: &str,
+    callee: Option<i64>,
+    secret: Option<&str>,
+) -> Result<(), AppError> {
+    let caller = {
+        let mut active = state.calls.active.lock().unwrap();
+        let call = active.get_mut(call_id).ok_or_else(not_found)?;
+        let allowed = match (callee, secret) {
+            (Some(id), _) => call.callee == id,
+            (None, Some(secret)) => same(&call.decline_secret, secret),
+            _ => false,
+        };
+        if !allowed {
+            return Err(not_found());
+        }
+        if call.ringing || call.answered {
+            return Ok(());
+        }
+        call.ringing = true;
+        call.caller
+    };
+    state.hub.send(
+        caller,
+        &ServerEvent::CallRinging {
+            call_id: call_id.to_owned(),
+        },
+    );
+    Ok(())
+}
+
+/// From the callee's open app.
+pub fn ringing(state: &AppState, me: &User, call_id: &str) -> Result<(), AppError> {
+    mark_ringing(state, call_id, Some(me.id), None)
+}
+
+/// From the phone's ringing screen, with the secret from its call notification.
+pub fn ringing_with_secret(state: &AppState, call_id: &str, secret: &str) -> Result<(), AppError> {
+    mark_ringing(state, call_id, None, Some(secret))
+}
+
+/// Compares secrets in constant time.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
 /// Declines a ringing call from the phone's ringing screen. The secret came
 /// in that phone's encrypted call notification, so no session is needed.
 pub fn decline_with_secret(state: &AppState, call_id: &str, secret: &str) -> Result<(), AppError> {
     let call = state.calls.get(call_id).ok_or_else(not_found)?;
-    let matches = call.decline_secret.len() == secret.len()
-        && call
-            .decline_secret
-            .bytes()
-            .zip(secret.bytes())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            == 0;
-    if !matches || call.answered {
+    if !same(&call.decline_secret, secret) || call.answered {
         return Err(not_found());
     }
     if let Some(call) = state.calls.take(call_id) {
@@ -300,17 +347,13 @@ pub async fn start(
                 offer: sdp.to_owned(),
                 video,
                 answered: false,
+                ringing: false,
                 decline_secret: random_secret(),
             },
         );
     }
 
-    state.hub.send(
-        me.id,
-        &ServerEvent::CallRinging {
-            call_id: call_id.to_owned(),
-        },
-    );
+    // "Ringing" comes later, when the callee's device says it rings.
     if let Some(call) = state.calls.get(call_id) {
         state.hub.send(callee, &call.incoming(call_id));
     }

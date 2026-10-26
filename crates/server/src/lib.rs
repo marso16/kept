@@ -27,6 +27,7 @@ pub mod search;
 pub mod storage;
 mod thumbs;
 pub mod tickets;
+pub mod video;
 mod web;
 
 use std::collections::HashSet;

@@ -1,116 +1,139 @@
 .shell {
   height: 100dvh;
   display: grid;
-  grid-template-columns: 76px 340px minmax(0, 1fr);
+  grid-template-columns: 84px minmax(300px, 360px) minmax(0, 1fr);
+  background: var(--paper);
 }
 
-/* ---------- rail ---------- */
+/* ---------- rail (wide screens) ---------- */
 .rail {
   background: var(--rail);
   color: var(--rail-ink);
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  padding: 14px 0;
-  gap: 4px;
+  align-items: center;
+  padding: 16px 0 14px;
+  gap: 6px;
+  border-right: 1px solid var(--rule-soft);
+  z-index: 5;
 }
 .rail-brand {
   display: grid;
   justify-items: center;
-  gap: 6px;
-  padding: 4px 0 14px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid rgba(233, 228, 214, 0.12);
+  gap: 4px;
+  padding: 2px 0 14px;
+  margin-bottom: 6px;
   color: var(--rail-ink);
 }
 .rail-name {
-  font: 600 10px/1 var(--mono);
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  /* Letter spacing adds space after the last letter too; even it out. */
-  padding-left: 0.24em;
+  font: 800 13px/1 var(--sans);
+  letter-spacing: -0.01em;
 }
-/* Only on phones, where the rail turns into a bottom bar. */
+/* Only on phones, where the rail turns into a tab bar. */
 .brand-bar {
   display: none;
 }
 .rail-btn {
   position: relative;
+  width: 68px;
   display: grid;
   justify-items: center;
   gap: 4px;
-  padding: 10px 0;
-  color: rgba(233, 228, 214, 0.6);
-  border-left: 3px solid transparent;
+  padding: 9px 0 8px;
+  border-radius: 18px;
+  color: var(--ink-3);
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.rail-btn svg {
+  width: 22px;
+  height: 22px;
 }
 .rail-btn:hover {
   color: var(--rail-ink);
+  background: var(--paper-2);
 }
 .rail-btn[aria-current="page"] {
   color: var(--rail-ink);
-  border-left-color: var(--signal);
-  background: rgba(233, 228, 214, 0.06);
+  background: var(--paper-2);
+}
+.rail-btn[aria-current="page"] svg {
+  color: var(--signal);
 }
 .rail-label {
-  font: 500 9.5px/1 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font: 700 11.5px/1 var(--sans);
 }
 .rail-btn .count {
   position: absolute;
-  top: 4px;
-  right: 10px;
+  top: 3px;
+  right: 8px;
+  min-width: 19px;
+  height: 19px;
+  font-size: 11px;
+  box-shadow: 0 0 0 2px var(--rail);
 }
 .rail-status {
   margin-top: auto;
   display: grid;
   justify-items: center;
-  gap: 6px;
-  color: rgba(233, 228, 214, 0.5);
+  gap: 5px;
+  color: var(--ink-3);
 }
 .rail-status .dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
   background: var(--ink-3);
 }
 .rail-status.is-online .dot {
-  background: var(--ok);
+  background: var(--online);
 }
 
 /* ---------- side panel ---------- */
 .panel {
-  background: var(--paper-2);
-  border-right: var(--line) solid var(--rule-soft);
+  background: var(--paper);
+  border-right: 1px solid var(--rule-soft);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
 }
 .panel-head {
-  padding: 22px 20px 14px;
+  padding: 22px 18px 12px;
 }
 .panel-head h2 {
-  font-size: 26px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   line-height: 1.1;
   margin-top: 2px;
 }
 .panel-tools {
-  padding: 0 20px 12px;
+  padding: 0 18px 12px;
+}
+.panel-tools .input {
+  border-radius: var(--pill);
+  border-color: transparent;
+  box-shadow: var(--press-shadow);
+  padding-left: 18px;
 }
 .list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.panel > .list,
+.panel-page > .list,
 .list-scroll {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
 }
+.panel-page > .list {
+  padding: 2px 8px 16px;
+}
 .list-scroll {
-  padding: 4px 20px 24px;
+  padding: 4px 18px 24px;
 }
 .list-empty {
   padding: 20px;
@@ -121,72 +144,92 @@
   padding: 8px 0;
 }
 
+/* A chat in the list: its own colour on the avatar, the count and the time. */
 .row {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
+  gap: 13px;
+  padding: 10px;
   text-align: left;
-  border-bottom: 1px solid var(--rule-soft);
-  transition: background 0.1s;
+  border-radius: 18px;
+  transition: background 0.12s;
 }
 .row:hover {
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
 }
 .row.is-active {
   background: var(--card);
-  box-shadow: inset 4px 0 0 var(--signal);
+  box-shadow: var(--press-shadow);
+}
+.row .avatar {
+  width: 52px !important;
+  height: 52px !important;
+  font-size: 19px !important;
 }
 .row-main {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 2px;
+  /* One column that never grows past the row, so a long preview ends in "..."
+     instead of pushing the row wider than the screen. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
 }
 .row-top,
 .row-bottom {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .row-name {
   flex: 1;
-  font-weight: 500;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .row-time {
-  font: 11.5px/1 var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--ink-3);
+  white-space: nowrap;
 }
 .row-preview {
   flex: 1;
-  font-size: 13.5px;
-  color: var(--ink-2);
+  min-width: 0;
+  font-size: 14px;
+  color: var(--ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.row.is-unread .row-name,
-.row.is-unread .row-preview {
+.row.is-unread .row-name {
   color: var(--ink);
+}
+.row.is-unread .row-preview {
+  color: var(--ink-2);
   font-weight: 600;
 }
-.row-preview.is-typing {
-  color: var(--signal);
-  font-style: italic;
-}
 .row.is-unread .row-time {
-  color: var(--signal);
+  color: var(--chat-text);
+}
+.row .count {
+  background: var(--chat-bubble);
+  color: #ffffff;
+}
+.row-preview.is-typing {
+  color: var(--chat-text);
+  font-weight: 600;
 }
 
 /* contacts */
 .add-form {
-  padding: 0 20px 18px;
-  border-bottom: var(--line) solid var(--rule-soft);
-  margin-bottom: 14px;
+  padding: 0 18px 18px;
+  margin-bottom: 8px;
   display: grid;
   gap: 8px;
 }
@@ -200,15 +243,17 @@
 .section-title {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--edge);
   margin-bottom: 2px;
 }
 .section-count {
-  color: var(--ink);
+  color: var(--ink-3);
+  font-weight: 600;
 }
 .contact {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -218,27 +263,40 @@
 .contact-name {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .online-dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   flex: none;
-  background: var(--ok);
+  border-radius: 50%;
+  background: var(--online);
 }
 button.contact-name:hover {
-  color: var(--signal);
+  color: var(--signal-text);
 }
 .contact-actions {
   display: flex;
   gap: 6px;
   flex: none;
+}
+/* The note sent with a contact request, under the name. */
+.contact-note {
+  flex-basis: 100%;
+  margin-left: 48px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  border-radius: 14px 14px 14px 4px;
+  background: var(--card);
+  box-shadow: var(--bubble-shadow);
+  overflow-wrap: anywhere;
 }
 
 /* profile */
@@ -246,11 +304,27 @@ button.contact-name:hover {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--press-shadow);
 }
 .me-name {
   font-size: 20px;
-  font-weight: 500;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.me-text {
+  flex: 1;
+  min-width: 0;
+}
+.me-handle {
+  font-size: 13.5px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .signout {
   margin-top: 8px;
@@ -268,18 +342,251 @@ button.contact-name:hover {
   padding: 24px;
   display: grid;
   gap: 10px;
-  justify-items: start;
-  max-width: 360px;
+  justify-items: center;
+  text-align: center;
+  max-width: 380px;
+}
+.empty-art {
+  color: var(--signal);
+  margin-bottom: 6px;
 }
 .empty-title {
   font-size: 24px;
-  font-weight: 500;
+  font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.2;
+  line-height: 1.25;
   margin-bottom: 8px;
 }
 
-/* ---------- phones: one screen at a time, rail becomes a bottom bar ---------- */
+/* ---------- groups ---------- */
+.panel-head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.contact-name .tag {
+  margin-left: 4px;
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+/* ---------- message search ---------- */
+.search-results {
+  flex: none;
+  max-height: 58%;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule-soft);
+  background: var(--paper);
+  padding: 0 8px;
+}
+.search-title {
+  padding: 12px 10px 6px;
+  margin: 0;
+}
+.hit {
+  align-items: flex-start;
+}
+.hit-text {
+  font-size: 14px;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hit-from {
+  font-weight: 700;
+  color: var(--ink);
+}
+mark {
+  background: var(--signal-soft);
+  color: var(--ink);
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+/* Limited invite links in Profile. */
+.invite-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.invite-info .mono {
+  font-size: 13.5px;
+}
+
+/* ---------- profile menu ---------- */
+.panel-head-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-head-back .icon-btn {
+  margin-left: -8px;
+}
+.settings-list {
+  display: grid;
+  margin-bottom: 18px;
+  padding: 6px 4px;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--press-shadow);
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px;
+  text-align: left;
+  border-radius: 14px;
+  transition: background 0.12s;
+}
+.settings-row:hover,
+.settings-row:focus-visible {
+  background: var(--paper);
+}
+.settings-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.settings-title {
+  font-weight: 700;
+}
+.settings-summary {
+  font-size: 13.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A rounded chevron drawn with two borders. */
+.settings-chevron {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-top: 2px solid var(--ink-3);
+  border-right: 2px solid var(--ink-3);
+  border-radius: 1px;
+  transform: rotate(45deg);
+  margin-right: 6px;
+}
+.trust-note {
+  margin-top: 18px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  text-align: center;
+}
+.trust-note a {
+  color: var(--ink-2);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.trust-note a:hover {
+  color: var(--signal-text);
+}
+
+/* Theme choice in Profile, Appearance. */
+.theme-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.theme-choice {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 10px 8px 12px;
+  border-radius: 18px;
+  background: var(--paper);
+  font-weight: 700;
+  font-size: 14px;
+  border: 2px solid transparent;
+  transition: border-color 0.12s;
+}
+.theme-choice[aria-checked="true"] {
+  border-color: var(--signal);
+}
+.theme-swatch {
+  width: 100%;
+  height: 64px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 8px;
+}
+.theme-swatch i {
+  height: 9px;
+  border-radius: var(--pill);
+}
+.theme-swatch i:first-child {
+  width: 60%;
+}
+.theme-swatch i:last-child {
+  width: 45%;
+  align-self: flex-end;
+}
+.theme-swatch.is-light {
+  background: #f7f4ef;
+}
+.theme-swatch.is-light i:first-child {
+  background: #ffffff;
+}
+.theme-swatch.is-light i:last-child {
+  background: #c9502f;
+}
+.theme-swatch.is-dark {
+  background: #141513;
+}
+.theme-swatch.is-dark i:first-child {
+  background: #2c2d2a;
+}
+.theme-swatch.is-dark i:last-child {
+  background: #a8452a;
+}
+.theme-swatch.is-system {
+  background: linear-gradient(90deg, #f7f4ef 50%, #141513 50%);
+}
+.theme-swatch.is-system i:first-child {
+  background: #ffffff;
+}
+.theme-swatch.is-system i:last-child {
+  background: #a8452a;
+}
+
+/* Android app: a newer version is out. Floats above everything, at the top. */
+.update-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 7px 7px 7px 16px;
+  background: var(--card);
+  border-radius: var(--pill);
+  box-shadow: var(--hard-shadow);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- medium screens: a narrower list ---------- */
+@media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: 84px minmax(280px, 320px) minmax(0, 1fr);
+  }
+}
+
+/* ---------- phones: one screen at a time, a floating tab bar ---------- */
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
@@ -288,37 +595,70 @@ button.contact-name:hover {
   .rail {
     grid-row: 2;
     flex-direction: row;
-    padding: 0 0 env(safe-area-inset-bottom);
-    gap: 0;
+    justify-content: space-around;
+    gap: 4px;
+    margin: 0 14px calc(12px + env(safe-area-inset-bottom));
+    padding: 6px;
+    border: 0;
+    border-radius: var(--pill);
+    background: var(--raised);
+    box-shadow: var(--hard-shadow);
   }
   .rail-brand,
   .rail-status {
     display: none;
   }
+  .rail-btn {
+    flex: 1;
+    width: auto;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    height: 46px;
+    padding: 0 10px;
+    border-radius: var(--pill);
+  }
+  .rail-btn:hover {
+    background: transparent;
+  }
+  .rail-btn[aria-current="page"] {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .rail-btn[aria-current="page"] svg {
+    color: inherit;
+  }
+  .rail-btn:not([aria-current="page"]) .rail-label {
+    display: none;
+  }
+  .rail-label {
+    font-size: 14px;
+  }
+  .rail-btn .count {
+    top: 2px;
+    right: calc(50% - 26px);
+  }
+  .rail-btn[aria-current="page"] .count {
+    position: static;
+    box-shadow: none;
+  }
   .brand-bar {
     display: flex;
     align-items: center;
-    padding: 14px 20px 12px;
-    border-bottom: var(--line) solid var(--edge);
-    background: var(--paper);
-  }
-  .brand-bar .wordmark-text {
-    font-size: 14px;
-  }
-  .rail-btn {
-    flex: 1;
-    border-left: 0;
-    border-top: 3px solid transparent;
-  }
-  .rail-btn[aria-current="page"] {
-    border-top-color: var(--signal);
-  }
-  .rail-btn .count {
-    right: calc(50% - 26px);
+    padding: 14px 18px 0;
   }
   .panel {
     grid-row: 1;
     border-right: 0;
+  }
+  .panel-head {
+    padding-top: 10px;
+  }
+  /* The last lines clear the floating tab bar's shadow. */
+  .list-scroll,
+  .panel-page > .list {
+    padding-bottom: 28px;
   }
   .main {
     display: none;
@@ -333,192 +673,37 @@ button.contact-name:hover {
   }
 }
 
-/* ---------- groups ---------- */
-.panel-head-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-.avatar.is-group {
-  position: relative;
-}
-.avatar.is-group::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 28%;
-  height: 28%;
-  background: var(--signal);
-  box-shadow: -1px 1px 0 var(--paper-2);
-}
-.contact-name .tag {
-  margin-left: 4px;
-  padding: 3px 5px;
-  font-size: 9.5px;
-  color: var(--ink-2);
-}
-
-/* ---------- message search ---------- */
-.search-results {
-  flex: none;
-  max-height: 58%;
-  overflow-y: auto;
-  border-top: var(--line) solid var(--edge);
-  background: var(--paper-2);
-}
-.search-title {
-  padding: 12px 20px 6px;
-  margin: 0;
-  border-bottom: 1px solid var(--rule-soft);
-}
-.hit {
-  align-items: flex-start;
-}
-.hit-text {
-  font-size: 13.5px;
-  color: var(--ink-2);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.hit-from {
-  font-weight: 500;
-  color: var(--ink);
-}
-mark {
-  background: var(--signal-soft);
-  color: var(--ink);
-  box-shadow: inset 0 -2px 0 var(--signal);
-  padding: 0 1px;
-}
-
-/* The note sent with a contact request, under the name. */
-.contact {
-  flex-wrap: wrap;
-}
-.contact-note {
-  flex-basis: 100%;
-  margin-left: 42px;
-  padding: 6px 10px;
-  font-size: 13px;
-  color: var(--ink-2);
-  border-left: 2px solid var(--signal);
-  background: var(--paper);
-  overflow-wrap: anywhere;
-}
-
-/* Limited invite links in Profile. */
-.invite-info {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.invite-info .mono {
-  font-size: 13px;
-}
-
-/* ---------- profile menu ---------- */
-.panel-head-back {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-.panel-head-back .icon-btn {
-  margin-left: -8px;
-  margin-bottom: 2px;
-}
-.me-text {
+/* Each section of the side panel; on phones it follows a sideways swipe. */
+.panel-page {
   flex: 1;
-  min-width: 0;
-}
-.me-handle {
-  font-size: 13px;
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.settings-list {
-  display: grid;
-  border-top: 1px solid var(--edge);
-  margin-bottom: 22px;
-}
-.settings-row {
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 4px 13px 0;
-  text-align: left;
-  border-bottom: 1px solid var(--rule-soft);
+  flex-direction: column;
 }
-.settings-row:hover .settings-title,
-.settings-row:focus-visible .settings-title {
-  color: var(--signal);
+.panel-page:not([style]) {
+  transition: transform 0.2s ease-out;
 }
-.settings-text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 3px;
+@media (max-width: 760px) {
+  .panel {
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+  .panel-page.from-right {
+    animation: page-from-right 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .panel-page.from-left {
+    animation: page-from-left 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
 }
-.settings-title {
-  font-weight: 500;
+@keyframes page-from-right {
+  from {
+    opacity: 0.4;
+    transform: translateX(40px);
+  }
 }
-.settings-summary {
-  font-size: 13px;
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A square-cornered chevron drawn with two borders. */
-.settings-chevron {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-top: 1.75px solid var(--ink-2);
-  border-right: 1.75px solid var(--ink-2);
-  transform: rotate(45deg);
-  margin-right: 4px;
-}
-.settings-row:hover .settings-chevron {
-  border-color: var(--signal);
-}
-.trust-note {
-  margin-top: 18px;
-  font-size: 12px;
-  color: var(--ink-3);
-  text-align: center;
-}
-.trust-note a {
-  color: var(--ink-2);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.trust-note a:hover {
-  color: var(--signal);
-}
-
-/* Android app: a newer version is out. Floats above everything, at the top. */
-.update-banner {
-  position: fixed;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: max-content;
-  max-width: calc(100vw - 32px);
-  padding: 8px 8px 8px 14px;
-  background: var(--card);
-  border: var(--line) solid var(--edge);
-  border-left: 4px solid var(--signal);
-  border-radius: var(--radius);
-  box-shadow: var(--hard-shadow);
-  font-size: 14px;
+@keyframes page-from-left {
+  from {
+    opacity: 0.4;
+    transform: translateX(-40px);
+  }
 }

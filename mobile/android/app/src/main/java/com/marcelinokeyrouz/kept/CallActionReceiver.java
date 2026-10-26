@@ -22,12 +22,17 @@ public class CallActionReceiver extends BroadcastReceiver {
         decline(callId, intent.getStringExtra(CallRinger.EXTRA_SECRET), pending::finish);
     }
 
-    /** Tells the server, on a background thread, then runs `done`. */
+    /** Tells the server the call is declined, on a background thread, then runs `done`. */
     static void decline(String callId, String secret, Runnable done) {
+        post("/api/calls/decline", callId, secret, done);
+    }
+
+    /** Posts the call id and its secret to `path` on a background thread, then runs `done`. */
+    static void post(String path, String callId, String secret, Runnable done) {
         new Thread(() -> {
             try {
                 if (callId != null && secret != null) {
-                    HttpURLConnection http = (HttpURLConnection) new URL(KeptPush.SERVER + "/api/calls/decline").openConnection();
+                    HttpURLConnection http = (HttpURLConnection) new URL(KeptPush.SERVER + path).openConnection();
                     http.setRequestMethod("POST");
                     http.setConnectTimeout(8000);
                     http.setReadTimeout(8000);

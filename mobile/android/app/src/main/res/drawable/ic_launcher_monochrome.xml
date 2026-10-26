@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13 themed icon: the bubble in one colour with the bookmark cut out. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="512"
-    android:viewportHeight="512">
-    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.76" android:scaleY="0.76">
-        <path android:fillColor="#FFFFFF" android:pathData="M171,134 L298,134 L298,183 L341,183 L341,377 L256,311 L171,377 Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M306,98 L383,98 L383,175 L306,175 Z" />
-    </group>
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="54" android:translateY="55" android:scaleX="0.88" android:scaleY="0.88"><group android:translateX="-32" android:translateY="-33">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M20,6h24a16,16 0,0 1,16 16v14a16,16 0,0 1,-16 16H24l-11,8.5a1.5,1.5 0,0 1,-2.4 -1.2V50.4A16,16 0,0 1,4 36V22A16,16 0,0 1,20 6z M24.5,17h15a1.5,1.5 0,0 1,1.5 1.5v21.2a1,1 0,0 1,-1.6 0.8L32,35l-7.4,5.5a1,1 0,0 1,-1.6 -0.8V18.5a1.5,1.5 0,0 1,1.5 -1.5z" />
+    </group></group>
 </vector>

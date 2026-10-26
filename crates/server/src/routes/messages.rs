@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use proto::{
     AddMember, Conversation, CreateGroup, EditRequest, Message, NewItem, NewPoll, OpenDirect,
     ReactRequest, ReadRequest, RenameGroup, ScheduleRequest, ScheduledMessage, SendRequest,
-    SetDone, SetFade, Vote,
+    SetChatColor, SetDone, SetFade, Vote,
 };
 use serde::Deserialize;
 
@@ -339,4 +339,15 @@ pub async fn send_scheduled_now(
 ) -> Result<StatusCode, AppError> {
     scheduled::send_now(&state, &auth.user, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn set_color(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<SetChatColor>,
+) -> Result<Json<Conversation>, AppError> {
+    Ok(Json(
+        conversations::set_color(&state, &auth.user, id, req.color.as_deref()).await?,
+    ))
 }

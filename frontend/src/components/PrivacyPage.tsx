@@ -112,6 +112,7 @@ export function PrivacyPage() {
                 Chats can let messages fade after an hour, a day, a week or a month. Faded means deleted for real.
               </li>
               <li>Deleting a message erases it for everyone, files included.</li>
+              <li>Removing or blocking a contact deletes your chat with them, for both of you, files included.</li>
               <li>Export everything you can see, any time, from Profile, Account.</li>
               <li>
                 Deleting your account removes every message you sent, your files, contacts, sessions and direct chats.
