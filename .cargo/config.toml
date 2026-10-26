@@ -1,5 +1,3 @@
-# Link with mold, which is much faster than the default linker. Only for this
-# server's platform (ARM64 Linux); other machines keep their default linker
-# so a build there never fails for lack of mold.
+# Link with mold, which is much faster than the default linker.
 [target.aarch64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-fuse-ld=mold"]
