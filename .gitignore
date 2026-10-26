@@ -5,7 +5,6 @@ frontend/dist/
 deploy
 *.md
 Makefile
-Cargo.lock
 app.log
 downloads/
 mobile/android/app/build/
