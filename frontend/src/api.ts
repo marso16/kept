@@ -1,13 +1,15 @@
 import type {
   Attachment,
   AuthResponse,
-  CalmSettings,
   Boundaries,
+  CalmSettings,
   ContactList,
   Conversation,
+  Device,
   IceServer,
   InviteLink,
   InvitePreview,
+  LinkStart,
   MediaKind,
   Message,
   Poll,
@@ -17,6 +19,7 @@ import type {
   ScheduledMessage,
   Voice,
 } from "./types";
+import type { Place } from "./location";
 import { serverUrl } from "./platform";
 
 export class ApiError extends Error {
@@ -62,7 +65,7 @@ async function request<T>(method: string, path: string, body?: unknown, as = tok
     }
     throw new ApiError(res.status, message);
   }
-  return (res.status === 204 ? undefined : await res.json()) as T;
+  return (res.status === 204 || res.status === 202 ? undefined : await res.json()) as T;
 }
 
 const enc = encodeURIComponent;
@@ -153,6 +156,24 @@ export const api = {
   register: (username: string, password: string) =>
     request<AuthResponse>("POST", "/api/register", { username, password }),
   login: (username: string, password: string) => request<AuthResponse>("POST", "/api/login", { username, password }),
+  devices: () => request<Device[]>("GET", "/api/me/devices"),
+  signOutDevice: (id: string) => request<void>("DELETE", `/api/me/devices/${enc(id)}`),
+  linkStart: () => request<LinkStart>("POST", "/api/link/start"),
+  /** Undefined while the phone has not approved yet; the session once it has. */
+  linkPoll: (code: string, secret: string) =>
+    request<AuthResponse | undefined>("POST", "/api/link/poll", { code, secret }, null),
+  linkPeek: (code: string) => request<{ device: string }>("GET", `/api/link/${enc(code)}`),
+  linkApprove: (code: string) => request<void>("POST", `/api/link/${enc(code)}/approve`),
+  linkDecline: (code: string) => request<void>("POST", `/api/link/${enc(code)}/decline`),
+  shareLocation: (id: number, place: Place, liveMinutes?: number) =>
+    request<Message>("POST", `/api/conversations/${id}/location`, { ...place, live_minutes: liveMinutes ?? null }),
+  moveLocation: (messageId: number, place: Place) =>
+    request<Message>("PUT", `/api/message/${messageId}/location`, place),
+  stopLocation: (messageId: number) => request<Message>("DELETE", `/api/message/${messageId}/location`),
+  recover: (username: string, code: string, new_password: string) =>
+    request<AuthResponse>("POST", "/api/recover", { username, code, new_password }),
+  recoveryStatus: () => request<{ left: number }>("GET", "/api/me/recovery-codes"),
+  newRecoveryCodes: (password: string) => request<{ codes: string[] }>("POST", "/api/me/recovery-codes", { password }),
   /** Signs out the given session (the current one may already be cleared). */
   logoutAs: (session: string) => request<void>("POST", "/api/logout", undefined, session),
 
@@ -214,8 +235,13 @@ export const api = {
     request<void>("DELETE", `/api/conversations/${id}/members/${enc(username)}`),
   history: (id: number, before?: number, limit = 50) =>
     request<Message[]>("GET", `/api/conversations/${id}/messages?limit=${limit}${before ? `&before=${before}` : ""}`),
-  send: (id: number, body: string, replyTo?: number, attachments: number[] = []) =>
-    request<Message>("POST", `/api/conversations/${id}/messages`, { body, reply_to: replyTo ?? null, attachments }),
+  send: (id: number, body: string, replyTo?: number, attachments: number[] = [], clientKey?: string) =>
+    request<Message>("POST", `/api/conversations/${id}/messages`, {
+      body,
+      reply_to: replyTo ?? null,
+      attachments,
+      client_key: clientKey ?? null,
+    }),
   markRead: (id: number, upTo: number) => request<void>("POST", `/api/conversations/${id}/read`, { up_to: upTo }),
   react: (id: number, emoji: string) => request<Message>("PUT", `/api/message/${id}/reaction`, { emoji }),
   unreact: (id: number) => request<Message>("DELETE", `/api/message/${id}/reaction`),

@@ -1,6 +1,20 @@
 // Mirrors crates/proto/src/lib.rs. Keep the two in sync.
 
+/** A place on the map; coordinates in millionths of a degree. */
+export interface Location {
+  lat_e6: number;
+  lon_e6: number;
+  accuracy_m?: number;
+  /** Live sharing: when it stops (Unix ms). Absent: sent once. */
+  live_until?: number;
+  updated_at: number;
+}
+
 export interface Message {
+  /** A place: sent once, or shared live. */
+  location?: Location;
+  /** On my own message as it is first stored: the key my device sent it with. */
+  client_key?: string;
   id: number;
   conversation_id: number;
   from: string;
@@ -182,6 +196,24 @@ export interface Presence {
 export interface AuthResponse {
   token: string;
   username: string;
+  /** Only when an account was just created: shown once. */
+  recovery_codes?: string[];
+}
+
+/** One signed-in device, as listed in Profile. */
+export interface Device {
+  id: string;
+  label: string;
+  signed_in_at: number;
+  last_seen: number;
+  current: boolean;
+}
+
+/** A computer's code for signing in with the phone; `secret` stays on the computer. */
+export interface LinkStart {
+  code: string;
+  secret: string;
+  expires_in: number;
 }
 
 export interface Profile {

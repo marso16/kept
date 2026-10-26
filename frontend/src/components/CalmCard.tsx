@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { setQuiet } from "../feedback";
 import { errorText, toast } from "../actions";
 import { api } from "../api";
 import { clock } from "../format";
@@ -30,6 +31,7 @@ export function CalmCard() {
     api.calm().then(
       (c) => {
         setCalm(c);
+        setQuiet(c.quiet_now);
         setStart(c.quiet_start);
         setEnd(c.quiet_end);
         setDigestTime(c.digest_time || "18:00");
@@ -42,6 +44,7 @@ export function CalmCard() {
     try {
       const next = await change();
       setCalm(next);
+      setQuiet(next.quiet_now);
       setStart(next.quiet_start);
       setEnd(next.quiet_end);
       if (done) toast(done);

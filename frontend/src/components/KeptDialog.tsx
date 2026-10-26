@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EmptyState } from "./EmptyState";
 import { errorText, openMessage, setFade, setKept } from "../actions";
 import { api } from "../api";
 import { listTime } from "../format";
@@ -10,6 +11,7 @@ import { useBackClose } from "../back";
 
 function preview(m: Message): string {
   if (m.body) return m.body;
+  if (m.location) return m.location.live_until ? "Live location" : "Location";
   const voice = m.attachments.length === 1 && m.attachments[0].voice;
   if (voice) return `Voice message ${voiceTime(voice.duration_ms)}`;
   if (m.attachments.length) return m.attachments.every((a) => a.has_thumb) ? "Photo" : "File";
@@ -95,7 +97,9 @@ export function KeptDialog({ convo, onClose }: { convo: Conversation; onClose: (
         </h3>
         {error && <p className="error">{error}</p>}
         {kept && kept.length === 0 && (
-          <p className="hint">Nothing kept yet. Choose Keep on any message to put it here.</p>
+          <EmptyState art="kept" title="Nothing kept yet" compact>
+            Open a message's menu and choose Keep. Kept messages wait here, even when the rest of the chat fades.
+          </EmptyState>
         )}
         {kept && kept.length > 0 && (
           <ul className="list kept-list">

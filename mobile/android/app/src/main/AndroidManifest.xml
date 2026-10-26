@@ -22,6 +22,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- A computer's sign-in QR code, scanned with the phone's camera, opens
+                 the app (verified by /.well-known/assetlinks.json on the server). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="kept.marcelinokeyrouz.com" android:pathPrefix="/link/" />
+            </intent-filter>
+
             <!-- "Share to Kept" from other apps: text, links, photos and files. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -75,6 +84,11 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Short vibrations for sending, reacting and gestures (no prompt). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Sharing your location in a chat, only when you choose to (asked the first time). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Voice messages and calls. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

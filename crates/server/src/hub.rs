@@ -65,6 +65,15 @@ impl Hub {
 
     /// Tells the user's open connections, except those of session `keep`, that
     /// they were signed out.
+    /// Tells one device (session) it was signed out.
+    pub fn sign_out_session(&self, user_id: i64, session: &str) {
+        if let Some(list) = self.conns.lock().unwrap().get(&user_id) {
+            for c in list.iter().filter(|c| c.session == session) {
+                let _ = c.tx.send(ServerEvent::SignedOut);
+            }
+        }
+    }
+
     pub fn sign_out(&self, user_id: i64, keep: Option<&str>) {
         if let Some(list) = self.conns.lock().unwrap().get(&user_id) {
             for c in list.iter().filter(|c| Some(c.session.as_str()) != keep) {

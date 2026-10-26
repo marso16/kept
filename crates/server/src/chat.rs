@@ -105,6 +105,46 @@ pub async fn deliver(
     reply_to: Option<i64>,
     attachments: &[i64],
 ) -> Result<Message, AppError> {
+    deliver_once(
+        state,
+        sender,
+        conversation_id,
+        body,
+        reply_to,
+        attachments,
+        None,
+    )
+    .await
+}
+
+/// Longest key a device may send with a message.
+const MAX_CLIENT_KEY: usize = 64;
+
+/// Sends a message; with a `client_key`, sending it again (after a lost
+/// connection) returns the message already stored instead of a copy. That
+/// copy goes back to the sender's devices only.
+pub async fn deliver_once(
+    state: &AppState,
+    sender: &User,
+    conversation_id: i64,
+    body: &str,
+    reply_to: Option<i64>,
+    attachments: &[i64],
+    client_key: Option<&str>,
+) -> Result<Message, AppError> {
+    let client_key = client_key.filter(|k| !k.is_empty());
+    if client_key.is_some_and(|k| k.len() > MAX_CLIENT_KEY) {
+        return Err(AppError::BadRequest("client_key is too long".into()));
+    }
+    if let Some(key) = client_key
+        && let Some(mut sent) = state.db.message_by_client_key(sender.id, key).await?
+    {
+        sent.client_key = Some(key.to_owned());
+        state
+            .hub
+            .send(sender.id, &ServerEvent::Message(sent.clone()));
+        return Ok(sent);
+    }
     let mut attachments = attachments.to_vec();
     attachments.sort_unstable();
     attachments.dedup();
@@ -123,15 +163,28 @@ pub async fn deliver(
             ));
         }
     }
-    let message = state
+    let inserted = state
         .db
-        .insert_message(conversation_id, sender, body, reply_to, &attachments)
-        .await?
-        .ok_or_else(|| {
-            AppError::BadRequest(
-                "those files cannot be sent: upload them to this chat first".into(),
-            )
-        })?;
+        .insert_message_keyed(
+            conversation_id,
+            sender,
+            body,
+            reply_to,
+            &attachments,
+            client_key,
+        )
+        .await;
+    let inserted = match (inserted, client_key) {
+        // The same message, sent twice at once: the other send stored it.
+        (Err(sqlx::Error::Database(e)), Some(key)) if e.is_unique_violation() => {
+            state.db.message_by_client_key(sender.id, key).await?
+        }
+        (result, _) => result?,
+    };
+    let mut message = inserted.ok_or_else(|| {
+        AppError::BadRequest("those files cannot be sent: upload them to this chat first".into())
+    })?;
+    message.client_key = client_key.map(str::to_owned);
     let mentions = record_mentions(state, sender.id, &message).await?;
     send_all(state, &members, &ServerEvent::Message(message.clone()));
     notify_members(state, sender, &members, &message, &mentions).await;
@@ -160,6 +213,17 @@ pub(crate) async fn notify_members(
             format!("Poll: {}", push::preview(&message.body))
         }
         Some(_) => format!("List: {}", push::preview(&message.body)),
+        None if message.location.is_some() => {
+            if message
+                .location
+                .as_ref()
+                .is_some_and(|l| l.live_until.is_some())
+            {
+                "📍 Sharing their live location".to_owned()
+            } else {
+                "📍 Shared a location".to_owned()
+            }
+        }
         None if message.body.trim().is_empty() => describe_files(message),
         None => push::preview(&message.body),
     };

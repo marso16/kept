@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { addContact, contactAction, errorText, openDirect } from "../actions";
+import { EmptyState } from "./EmptyState";
+import { addContact, contactAction, copy, errorText, openDirect } from "../actions";
 import { useStore } from "../store";
 import { type ContactEntry, MAX_NOTE_CHARS } from "../types";
 import { BoundariesDialog } from "./BoundariesDialog";
@@ -9,6 +10,7 @@ import { AvatarButton } from "./AvatarButton";
 
 export function ContactsPanel() {
   const contacts = useStore((s) => s.contacts);
+  const profile = useStore((s) => s.profile);
   const [handle, setHandle] = useState("");
   const [note, setNote] = useState("");
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -76,7 +78,20 @@ export function ContactsPanel() {
 
       <div className="list-scroll">
         {nothing && (
-          <p className="list-empty">No contacts yet. Share your handle from Profile, or ask a friend for theirs.</p>
+          <EmptyState
+            art="contacts"
+            title="No one here yet"
+            actions={
+              profile && (
+                <button className="btn" onClick={() => void copy(profile.handle, "Handle")}>
+                  Copy my handle
+                </button>
+              )
+            }
+          >
+            Kept has no public directory, so people can only find you by your handle or a link you share. Send yours to
+            a friend, or add theirs above.
+          </EmptyState>
         )}
 
         <Section title="Requests for you" entries={contacts.incoming}>

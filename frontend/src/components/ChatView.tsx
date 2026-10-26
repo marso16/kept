@@ -10,6 +10,10 @@ import {
   useRef,
   useState,
 } from "react";
+import type { OutboxItem } from "../offline";
+import { touchFirst } from "../hints";
+import { Hint } from "./Hint";
+import { buzz } from "../feedback";
 import {
   closeChat,
   contactAction,
@@ -25,6 +29,8 @@ import {
   scheduleMessage,
   cancelScheduled,
   sendMessage,
+  retryWaiting,
+  discardWaiting,
   toast,
 } from "../actions";
 import { setDraft as saveDraft } from "../drafts";
@@ -79,6 +85,7 @@ import {
 import { GroupCallBanner } from "./GroupCallView";
 import { MediaDialog } from "./MediaDialog";
 import { NewPollDialog, PollCard } from "./Polls";
+import { LocationCard, LocationDialog } from "./Location";
 import { RichText } from "./RichText";
 import { SchedulePicker, ScheduledStrip, whenLabel } from "./Schedule";
 import { startCall, useCall } from "../calls";
@@ -190,6 +197,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
     .filter(([, until]) => until > Date.now())
     .map(([name]) => name);
   const canWrite = group || !!contact;
+  const talking = useStore((s) => chatOf(s, convo.id).messages.length > 0);
 
   let sub: ReactNode;
   if (typers.length) sub = typingLine(typers, group);
@@ -236,7 +244,11 @@ function ChatScreen({ convo }: { convo: Conversation }) {
             {sub}
           </p>
         </div>
-        {!online && <span className="tag tag-warn">Reconnecting</span>}
+        {!online && (
+          <span className="tag tag-warn" title="What you write waits here and sends when you are back">
+            {navigator.onLine ? "Reconnecting" : "Offline"}
+          </span>
+        )}
         {peer && contact && (
           <button
             className="icon-btn head-call"
@@ -372,6 +384,13 @@ function ChatScreen({ convo }: { convo: Conversation }) {
         </p>
       ) : null}
       <MessageList convo={convo} canWrite={canWrite} typers={typers} onDraft={setDraft} onReport={setReporting} />
+      {canWrite && talking && (
+        <Hint id={touchFirst ? "chat-touch" : "chat-pointer"}>
+          {touchFirst
+            ? "Swipe a message to the right to reply. Press and hold it, or tap the smiley, to react."
+            : "Hover a message to reply or react. Double-click it to send a heart."}
+        </Hint>
+      )}
       {canWrite ? (
         <Composer
           convo={convo}
@@ -463,6 +482,8 @@ function MessageList({
   const group = convo.kind === "group";
   const title = convoTitle(convo, me);
   const members = convo.members.map((m) => m.username);
+  const outbox = useStore((s) => s.outbox);
+  const waiting = outbox.filter((o) => o.conversation_id === id);
   // Messages newer than the ones on screen when the chat opened get to animate in.
   const lastAtOpen = useRef<number | null>(null);
   if (lastAtOpen.current === null && chat.loaded) {
@@ -552,9 +573,18 @@ function MessageList({
             {chat.messages.length
               ? "This is where your conversation began."
               : group
-                ? "Say hello to the group."
-                : `Say hello to ${title}.`}
+                ? "A quiet room so far. Say hello to the group."
+                : `Nothing here yet. Say hello to ${title}.`}
           </p>
+          {!chat.messages.length && canWrite && (
+            <div className="hello-chips">
+              {(group ? ["Hi everyone 👋", "Hello all!"] : ["Hi 👋", "Hey, how are you?"]).map((text) => (
+                <button key={text} className="hello-chip" onClick={() => sendMessage(id, text)}>
+                  {text}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {chat.loading && <p className="messages-note">Loading earlier messages</p>}
@@ -602,6 +632,9 @@ function MessageList({
             );
           })}
         </div>
+      ))}
+      {waiting.map((o) => (
+        <Waiting key={o.key} item={o} me={me} members={members} />
       ))}
       {typers.length > 0 && (
         <div className="msg typing-bubble" aria-hidden="true">
@@ -726,7 +759,10 @@ function Bubble({
     window.getSelection()?.removeAllRanges();
     setBurst((n) => n + 1);
     const already = message.reactions.some((r) => r.emoji === "❤️" && me !== undefined && r.users.includes(me));
-    if (!already) void react(message.id, "❤️");
+    if (!already) {
+      buzz("send");
+      void react(message.id, "❤️");
+    }
   }
   function onTouchEnd() {
     const now = Date.now();
@@ -757,7 +793,7 @@ function Bubble({
       press.current = null;
       if (!canReact) return;
       handled.current = true;
-      navigator.vibrate?.(12);
+      buzz("tap");
       setTray(true);
     }, 450);
   }
@@ -773,7 +809,7 @@ function Bubble({
     }
     if (d.sideways && canWrite && !message.deleted) {
       const next = Math.min(90, mx * 0.7);
-      if (dx < SWIPE_AT && next >= SWIPE_AT) navigator.vibrate?.(8);
+      if (dx < SWIPE_AT && next >= SWIPE_AT) buzz("tap");
       setDx(Math.max(0, next));
     }
   }
@@ -791,7 +827,7 @@ function Bubble({
   return (
     <div
       id={`msg-${message.id}`}
-      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll ? " has-poll" : ""}${isNew ? " is-new" : ""}${face ? " has-face" : ""}${emoji ? ` is-emoji${emoji > 1 ? " is-few" : ""}` : ""}`}
+      className={`msg${mine ? " is-mine" : ""}${joined ? " is-joined" : ""}${selected ? " is-selected" : ""}${message.kept ? " is-kept" : ""}${mentioned ? " is-mention" : ""}${message.poll || message.location ? " has-poll" : ""}${isNew ? " is-new" : ""}${face ? " has-face" : ""}${emoji ? ` is-emoji${emoji > 1 ? " is-few" : ""}` : ""}`}
     >
       {showName && (
         <p className="msg-sender" style={{ "--who": avatarColour(message.from) } as CSSProperties}>
@@ -855,6 +891,8 @@ function Bubble({
             <span className="bubble-text is-deleted">Message deleted</span>
           ) : message.poll ? (
             <PollCard message={message} me={me} canWrite={canWrite} />
+          ) : message.location ? (
+            <LocationCard message={message} mine={mine} />
           ) : (
             message.body && (
               <span className="bubble-text">
@@ -933,6 +971,7 @@ function Bubble({
               className="react-pick"
               onClick={() => {
                 setTray(false);
+                buzz("send");
                 void react(message.id, emoji);
               }}
               aria-label={`React with ${emoji}`}
@@ -962,6 +1001,31 @@ function Bubble({
         </div>
       )}
       {receipt && <p className={`receipt${receipt.startsWith("Seen") ? " is-seen" : ""}`}>{receipt}</p>}
+    </div>
+  );
+}
+
+/** My message still on its way: offline, or not confirmed by the server yet. */
+function Waiting({ item, me, members }: { item: OutboxItem; me?: string; members: string[] }) {
+  return (
+    <div className={`msg is-mine is-waiting${item.failed ? " is-failed" : ""}`}>
+      <div className="msg-body">
+        <div className="bubble">
+          <RichText text={item.body} me={me} members={members} />
+          <span className="bubble-time">{item.failed ? "Not sent" : "Waiting to send"}</span>
+        </div>
+      </div>
+      {item.failed && (
+        <p className="waiting-failed">
+          {item.failed}{" "}
+          <button className="link" onClick={() => retryWaiting(item.key)}>
+            Try again
+          </button>{" "}
+          <button className="link" onClick={() => discardWaiting(item.key)}>
+            Delete
+          </button>
+        </p>
+      )}
     </div>
   );
 }
@@ -1007,6 +1071,7 @@ function Composer({
   const [quality, setQuality] = useState<Quality>("standard");
   const [attachMenu, setAttachMenu] = useState(false);
   const [pollKind, setPollKind] = useState<Poll["kind"] | null>(null);
+  const [locating, setLocating] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [caret, setCaret] = useState(0);
   const [mentionPick, setMentionPick] = useState(0);
@@ -1455,9 +1520,9 @@ function Composer({
                 className="icon-btn attach"
                 onClick={() => setAttachMenu(!attachMenu)}
                 disabled={editing}
-                aria-label="Attach a file, or start a poll or list"
+                aria-label="Attach a file, start a poll or list, or share your location"
                 aria-expanded={attachMenu}
-                title="Files (you can also paste or drop them), polls and lists"
+                title="Files (you can also paste or drop them), polls, lists and your location"
               >
                 <AttachIcon />
               </button>
@@ -1492,6 +1557,16 @@ function Composer({
                     }}
                   >
                     Shared list
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenu(false);
+                      setLocating(true);
+                    }}
+                  >
+                    Location
                   </button>
                 </div>
               )}
@@ -1545,6 +1620,7 @@ function Composer({
           </>
         )}
       </form>
+      {locating && <LocationDialog conversationId={convo.id} onClose={() => setLocating(false)} />}
       {pollKind && <NewPollDialog conversationId={convo.id} kind={pollKind} onClose={() => setPollKind(null)} />}
     </div>
   );

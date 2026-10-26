@@ -1,13 +1,47 @@
 use super::{Db, User};
 
 impl Db {
-    pub async fn create_session(&self, user_id: i64, token_hash: &str) -> sqlx::Result<()> {
-        sqlx::query("INSERT INTO sessions (token_hash, user_id) VALUES ($1, $2)")
+    pub async fn create_session(
+        &self,
+        user_id: i64,
+        token_hash: &str,
+        label: &str,
+    ) -> sqlx::Result<()> {
+        sqlx::query("INSERT INTO sessions (token_hash, user_id, label) VALUES ($1, $2, $3)")
             .bind(token_hash)
             .bind(user_id)
+            .bind(label)
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Marks the session as used now (called when a device connects).
+    pub async fn touch_session(&self, token_hash: &str) -> sqlx::Result<()> {
+        sqlx::query(
+            "UPDATE sessions SET last_seen = now()
+             WHERE token_hash = $1 AND last_seen < now() - INTERVAL '1 minute'",
+        )
+        .bind(token_hash)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The user's live sessions, most recently used first:
+    /// (token hash, label, signed in, last seen) with times in Unix milliseconds.
+    pub async fn sessions_of(&self, user_id: i64) -> sqlx::Result<Vec<(String, String, i64, i64)>> {
+        sqlx::query_as(
+            "SELECT token_hash, label,
+                    (extract(epoch FROM created_at) * 1000)::BIGINT,
+                    (extract(epoch FROM last_seen) * 1000)::BIGINT
+             FROM sessions
+             WHERE user_id = $1 AND created_at > now() - INTERVAL '30 days'
+             ORDER BY last_seen DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
     }
 
     /// Sessions last 30 days from sign-in.

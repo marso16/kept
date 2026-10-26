@@ -18,6 +18,7 @@ async fn main() -> anyhow::Result<()> {
         }
         // Database backups (see deploy/backup.sh and the Makefile).
         ["backup-upload", file] => return server::backup::upload(file).await,
+        ["backup-key-new"] => return server::backup::new_key(),
         ["backup-list"] => return server::backup::list().await,
         ["backup-download", name, dest] => return server::backup::download(name, dest).await,
         // Checks that Google accepts FCM_SERVICE_ACCOUNT, without sending anything.

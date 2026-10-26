@@ -101,13 +101,15 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
                 body,
                 reply_to,
                 attachments,
-            }) => chat::deliver(
+                client_key,
+            }) => chat::deliver_once(
                 &state,
                 &user,
                 conversation_id,
                 &body,
                 reply_to,
                 &attachments,
+                client_key.as_deref(),
             )
             .await
             .err(),
@@ -188,10 +190,15 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
 }
 
 /// A single-use ticket for opening the live connection from a browser.
-pub async fn ticket(State(state): State<AppState>, auth: AuthUser) -> axum::Json<proto::WsTicket> {
-    axum::Json(proto::WsTicket {
+pub async fn ticket(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<axum::Json<proto::WsTicket>, AppError> {
+    // Connecting counts as using the device (for the Devices list).
+    state.db.touch_session(&auth.token_hash).await?;
+    Ok(axum::Json(proto::WsTicket {
         ticket: state.tickets.issue(&auth.token_hash),
-    })
+    }))
 }
 
 /// STUN/TURN servers for connecting a call.

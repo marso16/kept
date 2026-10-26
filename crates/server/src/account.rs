@@ -19,7 +19,11 @@ use crate::error::AppError;
 
 /// Checks `password` against the account, counting failures like sign-in does.
 /// A wrong password is 403, not 401, so the app does not sign the user out.
-async fn confirm_password(state: &AppState, user: &User, password: &str) -> Result<(), AppError> {
+pub(crate) async fn confirm_password(
+    state: &AppState,
+    user: &User,
+    password: &str,
+) -> Result<(), AppError> {
     let key = login_key(&user.username);
     if state.limiter.is_limited(&key, LOGIN_FAILURES, LOGIN_WINDOW) {
         return Err(AppError::TooManyRequests);

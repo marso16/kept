@@ -1,4 +1,7 @@
 import { type CSSProperties, useEffect, useState } from "react";
+import { EmptyState } from "./EmptyState";
+import { Hint } from "./Hint";
+import { touchFirst } from "../hints";
 import { errorText, openChat, openMessage } from "../actions";
 import { api } from "../api";
 import { listTime } from "../format";
@@ -70,19 +73,29 @@ export function ChatsPanel() {
           aria-label="Search chats and messages"
         />
       </div>
+      {touchFirst && list.length > 0 && !q && (
+        <Hint id="page-swipe">Swipe left or right to move between Chats, Contacts and Profile.</Hint>
+      )}
       <ul className="list">
         {list.length === 0 && (
-          <li className="list-empty">
+          <li>
             {q ? (
-              "No chats match that name."
+              <EmptyState art="search" title="No chats by that name" compact>
+                Messages that match are listed below, if there are any.
+              </EmptyState>
             ) : (
-              <>
-                No chats yet.{" "}
-                <button className="link" onClick={() => setState({ panel: "contacts" })}>
-                  Add a contact
-                </button>{" "}
-                to start one.
-              </>
+              <EmptyState
+                art="chats"
+                title="Your circle starts here"
+                actions={
+                  <button className="btn btn-primary" onClick={() => setState({ panel: "contacts" })}>
+                    Add someone
+                  </button>
+                }
+              >
+                Kept stays quiet until you add the people you care about. Once someone says yes, your chat with them
+                appears here.
+              </EmptyState>
             )}
           </li>
         )}
@@ -145,7 +158,7 @@ export function ChatsPanel() {
           ) : hits === null ? (
             <p className="list-empty">Searching</p>
           ) : hits.length === 0 ? (
-            <p className="list-empty">No messages match.</p>
+            <p className="list-empty">No messages match. Try a shorter word.</p>
           ) : (
             <ul className="list">
               {hits.map((m) => {
@@ -190,6 +203,7 @@ function preview(c: Conversation, me: string | undefined): string {
   const who = last.from === me ? "You: " : c.kind === "group" ? `${last.from}: ` : "";
   if (last.deleted) return `${who}Message deleted`;
   if (last.poll) return `${who}${last.poll.kind === "poll" ? "Poll" : "List"}: ${last.body}`;
+  if (last.location) return `${who}${last.location.live_until ? "Live location" : "Location"}`;
   if (!last.body && last.attachments.length) return `${who}${describeFiles(last)}`;
   return `${who}${last.body.split("\n")[0]}`;
 }

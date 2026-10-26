@@ -9,6 +9,7 @@ pub mod chat;
 pub mod contacts;
 pub mod conversations;
 pub mod db;
+pub mod devices;
 pub mod error;
 pub mod fade;
 pub mod fcm;
@@ -16,10 +17,12 @@ pub mod groupcalls;
 pub mod hub;
 pub mod limiter;
 pub mod links;
+pub mod locations;
 pub mod maintenance;
 pub mod polls;
 pub mod presence;
 pub mod push;
+pub mod recovery;
 pub mod reports;
 mod routes;
 pub mod scheduled;
@@ -63,6 +66,8 @@ pub struct AppState {
     pub links: Arc<LinkSigner>,
     /// Single-use tickets for browser WebSockets.
     pub tickets: Arc<Tickets>,
+    /// Computers waiting to be signed in from a phone.
+    pub device_links: Arc<devices::Links>,
     /// One-to-one calls in progress.
     pub calls: Arc<Calls>,
     /// Group calls in progress, by conversation.
@@ -88,6 +93,7 @@ impl AppState {
             admins: Arc::new(admins),
             links: Arc::new(LinkSigner::random()),
             tickets: Arc::new(Tickets::default()),
+            device_links: Arc::new(devices::Links::default()),
             calls: Arc::new(Calls::default()),
             group_calls: Arc::new(GroupCalls::default()),
             ice: Arc::new(IceConfig::default()),

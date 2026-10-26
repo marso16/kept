@@ -9,7 +9,8 @@ impl Db {
     pub async fn decorate(&self, messages: &mut [Message]) -> sqlx::Result<()> {
         self.fill_attachments(messages).await?;
         self.fill_reactions(messages).await?;
-        self.fill_polls(messages).await
+        self.fill_polls(messages).await?;
+        self.fill_locations(messages).await
     }
 
     async fn fill_reactions(&self, messages: &mut [Message]) -> sqlx::Result<()> {

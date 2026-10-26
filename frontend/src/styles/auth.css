@@ -245,3 +245,97 @@
     padding: 28px 16px 48px;
   }
 }
+
+/* ---------- forgot password ---------- */
+.auth-link {
+  display: block;
+  margin: 16px auto 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--signal-text);
+}
+.auth-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-recover-head {
+  margin-bottom: 20px;
+}
+.auth-recover-head h2 {
+  font: 800 24px/1.2 var(--sans);
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+.recovery-input {
+  letter-spacing: 0.06em;
+}
+
+/* ---------- sign in with the phone ---------- */
+.auth-phone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px;
+  border-radius: var(--pill);
+  border: 1.5px dashed var(--edge);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.auth-phone:hover {
+  border-color: var(--signal);
+  color: var(--ink);
+}
+.phone-signin h2 {
+  font: 800 24px/1.2 var(--sans);
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+.phone-steps {
+  margin: 0 0 18px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.phone-code {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--press-shadow);
+}
+.phone-code-text {
+  font:
+    800 22px/1 ui-monospace,
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0.12em;
+}
+.qr-back {
+  fill: #ffffff;
+}
+.qr-dots {
+  fill: #1e1d1b;
+}
+.qr-placeholder {
+  width: 196px;
+  height: 196px;
+  border-radius: 12px;
+  background: var(--paper-2);
+}
+.phone-ended {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}

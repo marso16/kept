@@ -1,5 +1,8 @@
 // Everything the UI can do. Components call these; these talk to the server and the store.
 
+import { endAllLive, resumeLive } from "./location";
+import { App } from "@capacitor/app";
+import { isNative } from "./platform";
 import { ApiError, api, fetchBlob, setToken, setUnauthorizedHandler } from "./api";
 import { clearFiles } from "./files";
 import { disablePush, registerServiceWorker } from "./push";
@@ -20,16 +23,37 @@ import {
   mergeMessages,
   saveSession,
   setState,
+  subscribe,
 } from "./store";
-import type { Boundaries, Conversation, Message, Poll, ServerEvent } from "./types";
+import {
+  type OutboxItem,
+  SNAPSHOT_CHATS,
+  SNAPSHOT_MESSAGES,
+  type Snapshot,
+  clearOffline,
+  loadOutbox,
+  loadSnapshot,
+  newKey,
+  saveOutbox,
+  saveSnapshot,
+} from "./offline";
+import { buzz, play } from "./feedback";
+import type { AuthResponse, Boundaries, Conversation, Message, Poll, ServerEvent } from "./types";
 
 const PAGE = 50;
 let socket: ReturnType<typeof openSocket> | null = null;
 let toastId = 0;
 
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** What a failed request says when the server could not be reached at all. */
+const UNREACHABLE = "Kept cannot reach the server. Check your connection.";
+
+export const errorText = (e: unknown) =>
+  // fetch rejects with a TypeError ("Failed to fetch") when there is no connection.
+  e instanceof TypeError ? UNREACHABLE : e instanceof Error ? e.message : String(e);
 
 export function toast(text: string) {
+  // Offline, the chat header already says so; one toast per failed request is noise.
+  if (text === UNREACHABLE && !navigator.onLine) return;
   const id = ++toastId;
   setState((s) => ({ toasts: [...s.toasts, { id, text }] }));
   setTimeout(() => setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 4000);
@@ -47,9 +71,24 @@ function without<K extends string | number, T>(record: Record<K, T>, key: K): Re
 
 export async function signIn(mode: "login" | "register", username: string, password: string) {
   const res = mode === "login" ? await api.login(username, password) : await api.register(username, password);
+  begin(res);
+}
+
+/** A session from elsewhere (the phone approved this computer). */
+export function signInWith(res: AuthResponse) {
+  begin(res);
+}
+
+/** Forgot the password: a recovery code sets a new one and signs in. */
+export async function recoverAccount(username: string, code: string, newPassword: string) {
+  begin(await api.recover(username, code, newPassword));
+  toast("You are back in. Every other device was signed out.");
+}
+
+function begin(res: AuthResponse) {
   const session = { token: res.token, username: res.username };
   saveSession(session);
-  setState({ session });
+  setState({ session, freshCodes: res.recovery_codes?.length ? res.recovery_codes : null });
   start();
 }
 
@@ -59,7 +98,10 @@ export function start() {
   if (!session) return;
   setToken(session.token);
   loadDrafts(session.username);
+  void restoreOffline(session.username);
+  resumeLive();
   registerServiceWorker(openFromUrl);
+  listenForAppLinks();
   // A notification click may have opened us on /?c=<chat> or /?panel=contacts.
   void refreshAll().then(() => openFromUrl(location.href));
   socket?.close();
@@ -68,7 +110,10 @@ export function start() {
   socket = openSocket({
     ticket: async () => (await api.wsTicket()).ticket,
     onEvent,
-    onStatus: (online) => setState({ online }),
+    onStatus: (online) => {
+      setState({ online });
+      if (online) void flushOutbox();
+    },
     onReconnect: () => {
       void refreshAll(true);
       rejoinGroupCall();
@@ -89,7 +134,12 @@ export function signOut(callServer = true) {
   // Stop this device's notifications first, then end the session, using the
   // token captured here (it is cleared below).
   const session = getState().session?.token ?? null;
-  clearDrafts(getState().session?.username);
+  const username = getState().session?.username;
+  clearDrafts(username);
+  // This device's offline copy goes too: the next person here must not see it.
+  if (username) void clearOffline(username);
+  clearTimeout(snapshotTimer);
+  endAllLive();
   void (async () => {
     await disablePush(callServer ? session : null).catch(() => {});
     if (callServer && session) await api.logoutAs(session).catch(() => {});
@@ -110,10 +160,143 @@ export function signOut(callServer = true) {
 }
 
 setUnauthorizedHandler(() => signOut(false));
+// A restored session's token is needed by anything that loads on first render,
+// before App's effect calls start().
+setToken(getState().session?.token ?? null);
+
+/** In the app, a kept.marcelinokeyrouz.com/link/... link opened from the camera arrives here. */
+let appLinks = false;
+function listenForAppLinks() {
+  if (!isNative || appLinks) return;
+  appLinks = true;
+  void App.addListener("appUrlOpen", (e) => openFromUrl(e.url));
+  void App.getLaunchUrl().then((launch) => launch?.url && openFromUrl(launch.url));
+}
+
+// ---------- offline copy and outbox ----------
+
+/** Opens on this device's copy of the chats while the server is asked. */
+async function restoreOffline(username: string) {
+  const [snap, outbox] = await Promise.all([loadSnapshot(username), loadOutbox(username)]);
+  if (getState().session?.username !== username) return;
+  if (outbox.length) {
+    setState((s) => ({ outbox: [...outbox, ...s.outbox.filter((o) => !outbox.some((x) => x.key === o.key))] }));
+  }
+  // The server already answered: its data is newer than the copy.
+  if (snap && !Object.keys(getState().convos).length) {
+    const convos: Record<number, Conversation> = {};
+    for (const c of snap.convos) convos[c.id] = c;
+    const chats: Record<number, Chat> = {};
+    for (const [id, messages] of Object.entries(snap.messages)) {
+      chats[Number(id)] = { messages, loaded: false, done: false, loading: false, stale: true };
+    }
+    setState((s) => ({
+      profile: s.profile ?? snap.profile,
+      contacts: s.contacts.contacts.length ? s.contacts : snap.contacts,
+      convos,
+      chats: { ...chats, ...s.chats },
+    }));
+  }
+  if (outbox.length) void flushOutbox();
+}
+
+let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSaved: { convos: unknown; chats: unknown; outbox: unknown } = { convos: null, chats: null, outbox: null };
+
+/** Saves the copy a moment after things change (not on every keystroke of state). */
+subscribe(() => {
+  const s = getState();
+  if (!s.session || !s.profile) return;
+  if (s.outbox !== lastSaved.outbox) {
+    lastSaved.outbox = s.outbox;
+    void saveOutbox(s.session.username, s.outbox);
+  }
+  if (s.convos === lastSaved.convos && s.chats === lastSaved.chats) return;
+  lastSaved = { ...lastSaved, convos: s.convos, chats: s.chats };
+  clearTimeout(snapshotTimer);
+  snapshotTimer = setTimeout(() => {
+    const now = getState();
+    if (!now.session || now.session.username !== s.session?.username) return;
+    void saveSnapshot(now.session.username, snapshotOf(now));
+  }, 1500);
+});
+
+function snapshotOf(s: ReturnType<typeof getState>): Snapshot {
+  const convos = Object.values(s.convos);
+  const recent = [...convos]
+    .sort((a, b) => (b.last_message?.id ?? 0) - (a.last_message?.id ?? 0))
+    .slice(0, SNAPSHOT_CHATS);
+  const messages: Record<number, Message[]> = {};
+  for (const c of recent) {
+    const chat = s.chats[c.id];
+    if (chat?.messages.length) messages[c.id] = chat.messages.slice(-SNAPSHOT_MESSAGES);
+  }
+  return { profile: s.profile, contacts: s.contacts, convos, messages, saved_at: Date.now() };
+}
+
+/** Last time each waiting message was sent, by key (not saved). */
+const tried = new Map<string, number>();
+let flushing = false;
+
+/**
+ * Sends what is waiting, oldest first, over HTTP. Safe to repeat: the key
+ * stops the server storing a message twice. A refusal (not a lost
+ * connection) marks the message failed instead of trying forever.
+ */
+async function flushOutbox() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    for (const item of getState().outbox) {
+      if (item.failed || !getState().outbox.some((o) => o.key === item.key)) continue;
+      tried.set(item.key, Date.now());
+      try {
+        receive(await api.send(item.conversation_id, item.body, item.reply_to ?? undefined, [], item.key));
+      } catch (e) {
+        if (e instanceof ApiError && e.status !== 401) {
+          markFailed(item.key, errorText(e));
+          continue;
+        }
+        break; // Still offline: keep the rest in order for next time.
+      }
+    }
+  } finally {
+    flushing = false;
+  }
+}
+
+function markFailed(key: string, why: string) {
+  setState((s) => ({ outbox: s.outbox.map((o) => (o.key === key ? { ...o, failed: why } : o)) }));
+}
+
+export function retryWaiting(key: string) {
+  setState((s) => ({ outbox: s.outbox.map((o) => (o.key === key ? { ...o, failed: undefined } : o)) }));
+  void flushOutbox();
+}
+
+export function discardWaiting(key: string) {
+  setState((s) => ({ outbox: s.outbox.filter((o) => o.key !== key) }));
+}
+
+// A message sent into a connection that silently died gets no answer; send
+// it again over HTTP after a while.
+setInterval(() => {
+  const s = getState();
+  if (!s.session || !s.outbox.length || !navigator.onLine) return;
+  const due = s.outbox.some((o) => !o.failed && Date.now() - (tried.get(o.key) ?? 0) > 8000);
+  if (due) void flushOutbox();
+}, 4000);
 
 /** Handles links from notifications: /?c=<conversation id> or /?panel=contacts. */
 export function openFromUrl(href: string) {
   const url = new URL(href, location.origin);
+  // A computer's QR code, opened in the app: ask whether to sign it in.
+  const link = url.pathname.match(/^\/link\/([^/]+)\/?$/);
+  if (link) {
+    setState({ linkCode: decodeURIComponent(link[1]) });
+    if (url.pathname === location.pathname) history.replaceState(null, "", "/");
+    return;
+  }
   const chat = Number(url.searchParams.get("c"));
   const panel = url.searchParams.get("panel");
   if (!chat && !panel) return;
@@ -138,7 +321,9 @@ async function refreshAll(resync = false) {
       markRead(id);
     }
   } catch (e) {
-    if (getState().session) toast(errorText(e));
+    // Offline with this device's copy on screen: the status shows it; no toast.
+    const offlineWithCopy = !(e instanceof ApiError) && Object.keys(getState().convos).length > 0;
+    if (getState().session && !offlineWithCopy) toast(errorText(e));
   }
 }
 
@@ -247,6 +432,9 @@ function onEvent(event: ServerEvent) {
 }
 
 function receive(m: Message) {
+  if (m.client_key && getState().outbox.some((o) => o.key === m.client_key)) {
+    setState((s) => ({ outbox: s.outbox.filter((o) => o.key !== m.client_key) }));
+  }
   const s = getState();
   const id = m.conversation_id;
   const convo = s.convos[id];
@@ -274,7 +462,11 @@ function receive(m: Message) {
   });
   // A message in a conversation we have not seen yet (a new group or chat).
   if (!convo) void refreshConvo(id);
-  if (incoming && viewing) markRead(id);
+  if (incoming && viewing) {
+    markRead(id);
+    play("receive");
+    buzz("receive");
+  }
 }
 
 /** Replaces an edited or deleted message, and refreshes replies that quote it. */
@@ -498,15 +690,23 @@ export async function openChat(id: number) {
   }
   try {
     const msgs = await api.history(id, undefined, PAGE);
-    updateChat(id, (c) => ({
-      ...c,
-      messages: mergeMessages(c.messages, msgs),
-      loaded: true,
-      done: msgs.length < PAGE,
-    }));
+    updateChat(id, (c) => {
+      // The offline copy may hold messages since deleted, faded or edited:
+      // the server's page replaces it. Keep only what arrived live after it.
+      const newest = msgs[msgs.length - 1]?.id ?? 0;
+      const base = c.messages.filter((m) => m.id > newest);
+      return {
+        ...c,
+        messages: c.stale ? mergeMessages(msgs, base) : mergeMessages(c.messages, msgs),
+        loaded: true,
+        stale: false,
+        done: msgs.length < PAGE,
+      };
+    });
     if (getState().current === id) markRead(id);
   } catch (e) {
-    toast(errorText(e));
+    // Offline with a copy on screen: no need to complain.
+    if (e instanceof ApiError || !chatOf(getState(), id).messages.length) toast(errorText(e));
   }
 }
 
@@ -567,6 +767,31 @@ export async function openMessage(conversationId: number, messageId: number) {
 }
 
 export function sendMessage(id: number, body: string, replyTo?: number, attachments: number[] = []) {
+  play("send");
+  buzz("send");
+  if (!attachments.length) {
+    // Text waits in the outbox until the server confirms it, so it is not
+    // lost to a dropped connection; it shows in the chat meanwhile.
+    const item: OutboxItem = {
+      key: newKey(),
+      conversation_id: id,
+      body,
+      reply_to: replyTo ?? null,
+      created: Date.now(),
+    };
+    setState((s) => ({ outbox: [...s.outbox, item] }));
+    tried.set(item.key, Date.now());
+    const sent = socket?.send({
+      type: "send",
+      conversation_id: id,
+      body,
+      reply_to: replyTo ?? null,
+      attachments,
+      client_key: item.key,
+    });
+    if (!sent) void flushOutbox();
+    return;
+  }
   if (socket?.send({ type: "send", conversation_id: id, body, reply_to: replyTo ?? null, attachments })) return;
   // Socket is reconnecting: send over HTTP so the message still goes out.
   api

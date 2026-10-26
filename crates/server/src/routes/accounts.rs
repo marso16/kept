@@ -1,7 +1,8 @@
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
-use proto::{AuthResponse, Credentials};
+use axum::http::header::USER_AGENT;
+use axum::http::{HeaderMap, StatusCode};
+use proto::{AuthResponse, Credentials, NewRecoveryCodes, Recover, RecoveryCodes, RecoveryStatus};
 
 use crate::AppState;
 use crate::auth::{
@@ -24,20 +25,36 @@ fn validate_credentials(c: &Credentials) -> Result<(), AppError> {
     check_new_password(&c.password)
 }
 
-async fn issue_session(state: &AppState, user: User) -> Result<Json<AuthResponse>, AppError> {
+/// The device's name for the Devices list, from its User-Agent.
+pub(super) fn device_label(headers: &HeaderMap) -> String {
+    let ua = headers
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    crate::devices::label(ua)
+}
+
+pub(super) async fn issue_session(
+    state: &AppState,
+    user: User,
+    label: &str,
+    recovery_codes: Vec<String>,
+) -> Result<Json<AuthResponse>, AppError> {
     let token = new_token();
     state
         .db
-        .create_session(user.id, &hash_token(&token))
+        .create_session(user.id, &hash_token(&token), label)
         .await?;
     Ok(Json(AuthResponse {
         token,
         username: user.username,
+        recovery_codes,
     }))
 }
 
 pub async fn register(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(creds): Json<Credentials>,
 ) -> Result<(StatusCode, Json<AuthResponse>), AppError> {
     validate_credentials(&creds)?;
@@ -54,11 +71,16 @@ pub async fn register(
         .await?
         .ok_or_else(|| AppError::Conflict("username is taken".into()))?;
     tracing::info!(username = %user.username, "registered");
-    Ok((StatusCode::CREATED, issue_session(&state, user).await?))
+    let codes = crate::recovery::issue(&state, user.id).await?;
+    Ok((
+        StatusCode::CREATED,
+        issue_session(&state, user, &device_label(&headers), codes).await?,
+    ))
 }
 
 pub async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(creds): Json<Credentials>,
 ) -> Result<Json<AuthResponse>, AppError> {
     let key = login_key(&creds.username);
@@ -81,7 +103,37 @@ pub async fn login(
     if state.db.is_suspended(user.id).await? {
         return Err(AppError::Forbidden("this account is suspended".into()));
     }
-    issue_session(&state, user).await
+    issue_session(&state, user, &device_label(&headers), Vec::new()).await
+}
+
+/// Forgot the password: a recovery code sets a new one and signs this device in.
+pub async fn recover(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<Recover>,
+) -> Result<Json<AuthResponse>, AppError> {
+    let user =
+        crate::recovery::recover(&state, &req.username, &req.code, &req.new_password).await?;
+    issue_session(&state, user, &device_label(&headers), Vec::new()).await
+}
+
+pub async fn recovery_status(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<RecoveryStatus>, AppError> {
+    Ok(Json(RecoveryStatus {
+        left: state.db.recovery_codes_left(auth.user.id).await?,
+    }))
+}
+
+pub async fn new_recovery_codes(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<NewRecoveryCodes>,
+) -> Result<Json<RecoveryCodes>, AppError> {
+    Ok(Json(RecoveryCodes {
+        codes: crate::recovery::regenerate(&state, &auth, &req.password).await?,
+    }))
 }
 
 pub async fn logout(State(state): State<AppState>, auth: AuthUser) -> Result<StatusCode, AppError> {

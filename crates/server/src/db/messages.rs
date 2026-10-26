@@ -73,6 +73,8 @@ impl From<MessageRow> for Message {
             pinned: row.pinned,
             pinned_by: row.pinned_by,
             poll: None,
+            location: None,
+            client_key: None,
         }
     }
 }
@@ -107,11 +109,26 @@ impl Db {
         reply_to: Option<i64>,
         attachments: &[i64],
     ) -> sqlx::Result<Option<Message>> {
+        self.insert_message_keyed(conversation_id, sender, body, reply_to, attachments, None)
+            .await
+    }
+
+    /// Like `insert_message`, remembering the sending device's key for it.
+    /// A key already used by this sender is a unique violation.
+    pub async fn insert_message_keyed(
+        &self,
+        conversation_id: i64,
+        sender: &User,
+        body: &str,
+        reply_to: Option<i64>,
+        attachments: &[i64],
+        client_key: Option<&str>,
+    ) -> sqlx::Result<Option<Message>> {
         let mut tx = self.pool.begin().await?;
         // The chat's fade setting at this moment decides when the message fades.
         let id: i64 = sqlx::query_scalar(
-            "INSERT INTO messages (conversation_id, sender_id, body, reply_to, fade_at)
-             SELECT $1, $2, $3, $4, now() + make_interval(secs => c.fade_after_secs::DOUBLE PRECISION)
+            "INSERT INTO messages (conversation_id, sender_id, body, reply_to, fade_at, client_key)
+             SELECT $1, $2, $3, $4, now() + make_interval(secs => c.fade_after_secs::DOUBLE PRECISION), $5
              FROM conversations c WHERE c.id = $1
              RETURNING id",
         )
@@ -119,6 +136,7 @@ impl Db {
         .bind(sender.id)
         .bind(body)
         .bind(reply_to)
+        .bind(client_key)
         .fetch_one(&mut *tx)
         .await?;
         if !attachments.is_empty() {
@@ -141,6 +159,24 @@ impl Db {
         }
         tx.commit().await?;
         self.message(id).await
+    }
+
+    /// The message this sender already stored with this key, if any.
+    pub async fn message_by_client_key(
+        &self,
+        sender_id: i64,
+        client_key: &str,
+    ) -> sqlx::Result<Option<Message>> {
+        let id: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM messages WHERE sender_id = $1 AND client_key = $2")
+                .bind(sender_id)
+                .bind(client_key)
+                .fetch_optional(&self.pool)
+                .await?;
+        match id {
+            Some(id) => self.message(id).await,
+            None => Ok(None),
+        }
     }
 
     pub async fn message(&self, id: i64) -> sqlx::Result<Option<Message>> {
@@ -192,7 +228,12 @@ impl Db {
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        for table in ["message_reactions", "message_mentions", "polls"] {
+        for table in [
+            "message_reactions",
+            "message_mentions",
+            "polls",
+            "message_locations",
+        ] {
             sqlx::query(&format!("DELETE FROM {table} WHERE message_id = $1"))
                 .bind(id)
                 .execute(&mut *tx)
@@ -356,6 +397,43 @@ mod tests {
 
     use super::super::test_user as user;
     use super::*;
+
+    #[sqlx::test]
+    async fn a_client_key_is_stored_once_per_sender(pool: PgPool) {
+        let db = Db::from_pool(pool);
+        let (a, b) = (user(&db, "a1").await, user(&db, "b1").await);
+        let ab = db.direct_conversation(a.id, b.id).await.unwrap();
+        let first = db
+            .insert_message_keyed(ab, &a, "hi", None, &[], Some("k1"))
+            .await
+            .unwrap()
+            .unwrap();
+        let again = db
+            .insert_message_keyed(ab, &a, "hi", None, &[], Some("k1"))
+            .await;
+        assert!(matches!(again, Err(sqlx::Error::Database(e)) if e.is_unique_violation()));
+        let found = db.message_by_client_key(a.id, "k1").await.unwrap().unwrap();
+        assert_eq!(found.id, first.id);
+        // Keys belong to their sender; no key at all never clashes.
+        db.insert_message_keyed(ab, &b, "hi", None, &[], Some("k1"))
+            .await
+            .unwrap()
+            .unwrap();
+        db.insert_message(ab, &a, "x", None, &[])
+            .await
+            .unwrap()
+            .unwrap();
+        db.insert_message(ab, &a, "y", None, &[])
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            db.message_by_client_key(a.id, "k2")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 
     #[sqlx::test]
     async fn history_pages_backwards_within_one_conversation(pool: PgPool) {

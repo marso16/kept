@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { canVibrate, setFeedback, useFeedback } from "../feedback";
 import {
   copy,
   errorText,
@@ -29,7 +30,7 @@ type Section = "sharing" | "appearance" | "notifications" | "calm" | "privacy" |
 
 const SECTIONS: { id: Section; title: string; eyebrow: string }[] = [
   { id: "sharing", title: "Handle and invites", eyebrow: "How people find you" },
-  { id: "appearance", title: "Appearance", eyebrow: "Light or dark" },
+  { id: "appearance", title: "Appearance", eyebrow: "Theme, sound and touch" },
   { id: "notifications", title: "Notifications", eyebrow: "This device" },
   { id: "calm", title: "Calm", eyebrow: "Quiet hours and pauses" },
   { id: "privacy", title: "Privacy", eyebrow: "What others see" },
@@ -69,7 +70,12 @@ export function ProfilePanel() {
               <InviteCard />
             </>
           )}
-          {open.id === "appearance" && <AppearanceCard />}
+          {open.id === "appearance" && (
+            <>
+              <AppearanceCard />
+              <SoundCard />
+            </>
+          )}
           {open.id === "notifications" && <NotificationsCard />}
           {open.id === "calm" && <CalmCard />}
           {open.id === "privacy" && <PrivacyCard />}
@@ -371,6 +377,27 @@ function AppearanceCard() {
         Automatic follows your phone or computer, switching with it. Each chat keeps its own colour either way; change
         it from the chat's menu, Colour.
       </p>
+    </section>
+  );
+}
+
+function SoundCard() {
+  const sounds = useFeedback("sounds");
+  const touch = useFeedback("touch");
+  return (
+    <section className="card">
+      <h3 className="section-title">Sound and touch</h3>
+      <label className="check">
+        <input type="checkbox" checked={sounds} onChange={(e) => setFeedback("sounds", e.target.checked)} />
+        <span>Soft sounds when you send, and when a message arrives in the chat you have open</span>
+      </label>
+      {canVibrate && (
+        <label className="check">
+          <input type="checkbox" checked={touch} onChange={(e) => setFeedback("touch", e.target.checked)} />
+          <span>Short vibrations when you send, react, swipe or press and hold</span>
+        </label>
+      )}
+      <p className="hint">Only on this device. Both stay silent while Calm is quiet.</p>
     </section>
   );
 }

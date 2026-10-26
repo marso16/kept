@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { OutboxItem } from "./offline";
 import type { CallParticipant, ContactList, Conversation, Message, Profile, ScheduledMessage } from "./types";
 import { PALETTE, type PaletteName, avatarColour } from "./format";
 
@@ -8,6 +9,8 @@ export interface Chat {
   /** No older messages left to fetch. */
   done: boolean;
   loading: boolean;
+  /** Messages from this device's offline copy, not yet checked with the server. */
+  stale?: boolean;
 }
 
 export type Panel = "chats" | "contacts" | "profile" | "reports";
@@ -44,6 +47,12 @@ export interface State {
   share: IncomingShare | null;
   /** A picture opened full screen. */
   viewing: Viewing | null;
+  /** Recovery codes of a just-created account, until the person has saved them. */
+  freshCodes: string[] | null;
+  /** A computer's sign-in code (from a /link/<code> link or typed), waiting for my yes. */
+  linkCode: string | null;
+  /** My text messages waiting to go out (offline, or not yet confirmed). */
+  outbox: OutboxItem[];
 }
 
 export type Viewing = { kind: "user"; name: string } | { kind: "group"; id: number };
@@ -84,6 +93,7 @@ export function saveSession(session: State["session"]) {
 
 export function initialState(): State {
   const invite = location.pathname.match(/^\/add\/([^/]+)\/?$/);
+  const link = location.pathname.match(/^\/link\/([^/]+)\/?$/);
   return {
     session: loadSession(),
     profile: null,
@@ -101,6 +111,9 @@ export function initialState(): State {
     drafts: {},
     share: null,
     viewing: null,
+    freshCodes: null,
+    outbox: [],
+    linkCode: link ? decodeURIComponent(link[1]) : null,
     pendingInvite: invite ? decodeURIComponent(invite[1]) : null,
   };
 }
@@ -118,7 +131,7 @@ export function setState(update: Partial<State> | ((s: State) => Partial<State>)
   for (const listener of listeners) listener();
 }
 
-function subscribe(listener: () => void) {
+export function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

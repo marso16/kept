@@ -12,6 +12,33 @@ pub struct Credentials {
 pub struct AuthResponse {
     pub token: String,
     pub username: String,
+    /// Only when an account is created: its recovery codes, shown once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery_codes: Vec<String>,
+}
+
+/// Back into an account with a recovery code and a new password.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Recover {
+    pub username: String,
+    pub code: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryStatus {
+    /// Unused codes left.
+    pub left: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewRecoveryCodes {
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryCodes {
+    pub codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +85,14 @@ pub struct Message {
     /// A poll or shared list carried by this message; `body` is its question or name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poll: Option<Poll>,
+    /// A place: sent once, or shared live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+    /// The sending device's key for this message, on the copy sent back when
+    /// it is first stored (so the device knows which of its waiting messages
+    /// went out).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_key: Option<String>,
 }
 
 /// Most messages pinned in one chat at a time.
@@ -70,6 +105,41 @@ pub enum PollKind {
     Poll,
     /// Anyone adds items and ticks them off.
     List,
+}
+
+/// A place on the map. Coordinates are millionths of a degree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Location {
+    pub lat_e6: i32,
+    pub lon_e6: i32,
+    /// How sure the device was, in metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accuracy_m: Option<i32>,
+    /// Live sharing: Unix milliseconds when it stops. None: sent once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_until: Option<i64>,
+    /// Unix milliseconds of the latest position.
+    pub updated_at: i64,
+}
+
+/// Send a place to a chat; with `live_minutes` (15, 60 or 480) it keeps moving.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareLocation {
+    pub lat_e6: i32,
+    pub lon_e6: i32,
+    #[serde(default)]
+    pub accuracy_m: Option<i32>,
+    #[serde(default)]
+    pub live_minutes: Option<u32>,
+}
+
+/// A new position for a live location.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveLocation {
+    pub lat_e6: i32,
+    pub lon_e6: i32,
+    #[serde(default)]
+    pub accuracy_m: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,6 +427,9 @@ pub struct SendRequest {
     /// Ids of files you uploaded to this conversation and have not sent yet.
     #[serde(default)]
     pub attachments: Vec<i64>,
+    /// Makes sending again safe: a second send with the same key is not stored twice.
+    #[serde(default)]
+    pub client_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -624,6 +697,42 @@ pub struct Sessions {
     pub others: i64,
 }
 
+/// One signed-in device, as listed in Profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Device {
+    /// Short id for signing this device out.
+    pub id: String,
+    /// Such as "Chrome on Windows" or "Kept app on Android".
+    pub label: String,
+    /// Unix milliseconds.
+    pub signed_in_at: i64,
+    pub last_seen: i64,
+    /// The device asking.
+    pub current: bool,
+}
+
+/// A computer asking to be signed in by a phone: shown as a QR code and as a
+/// code to type. `secret` stays on the computer; it collects the session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkStart {
+    pub code: String,
+    pub secret: String,
+    /// Seconds until the code stops working.
+    pub expires_in: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkPoll {
+    pub code: String,
+    pub secret: String,
+}
+
+/// What the phone sees before approving: which browser is asking.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkRequest {
+    pub device: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReportReason {
@@ -715,6 +824,9 @@ pub enum ClientEvent {
         reply_to: Option<i64>,
         #[serde(default)]
         attachments: Vec<i64>,
+        /// Makes sending again safe: a second send with the same key is not stored twice.
+        #[serde(default)]
+        client_key: Option<String>,
     },
     /// Sent while composing; the server forwards it to the other members.
     Typing { conversation_id: i64 },

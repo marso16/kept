@@ -55,6 +55,18 @@ export function PrivacyPage() {
                 out like any other message. Cancelling one deletes it.
               </li>
               <li>Unsent drafts stay on your device, never on the server, and are removed when you sign out there.</li>
+              <li>
+                So Kept opens without a connection, each device keeps a copy of your chat list and the latest messages
+                of your recent chats, plus anything you wrote while offline. Signing out on that device removes it.
+              </li>
+              <li>
+                For a forgotten password: a scrambled copy of each of your recovery codes. Nobody, Kept included, can
+                turn them back into the codes.
+              </li>
+              <li>
+                A nightly backup of the database, encrypted before it leaves the server and kept for about five weeks,
+                so nothing is lost if the server fails.
+              </li>
               <li>When you were last online, only if you choose to share it.</li>
               <li>For signing in: a scrambled copy of each device's session key. Sessions end after 30 days.</li>
               <li>

@@ -1,8 +1,12 @@
 import { type ComponentType, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { Illustration } from "./EmptyState";
+import { buzz } from "../feedback";
 import { type Panel, setState, useStore } from "../store";
 import { CallBar } from "./CallBar";
 import { GroupCallView } from "./GroupCallView";
 import { PictureViewer } from "./PictureViewer";
+import { FreshCodesDialog } from "./RecoveryCodes";
+import { LinkApproveDialog } from "./LinkApprove";
 import { UpdateBanner } from "./UpdateBanner";
 import { ShareDialog } from "./ShareDialog";
 import { ChatsPanel } from "./ChatsPanel";
@@ -94,6 +98,8 @@ export function Shell() {
       <GroupCallView />
       <ShareDialog />
       <PictureViewer />
+      <FreshCodesDialog />
+      <LinkApproveDialog />
     </div>
   );
 }
@@ -101,9 +107,7 @@ export function Shell() {
 function Empty() {
   return (
     <div className="empty">
-      <span className="empty-art">
-        <Logo size={64} />
-      </span>
+      <Illustration art="pick" size={150} />
       <p className="empty-title">Pick a chat to start talking, or add someone from Contacts.</p>
       <button className="btn" onClick={() => setState({ panel: "contacts" })}>
         Go to contacts
@@ -152,7 +156,7 @@ function usePageSwipe(order: Panel[], panel: Panel) {
     const i = order.indexOf(panel);
     const next = order[i + (mx < 0 ? 1 : -1)];
     if (!next) return;
-    navigator.vibrate?.(6);
+    buzz("tap");
     setFrom(mx < 0 ? "right" : "left");
     setState({ panel: next, current: null });
   }

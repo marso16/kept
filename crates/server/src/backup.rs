@@ -3,17 +3,123 @@
 //! the Postgres container); these commands upload, list, fetch and prune.
 //!
 //! Kept: the 7 newest backups, plus the newest of each of the 4 weeks before them.
+//!
+//! Backups are encrypted (AES-256-GCM) before they leave the server, with a
+//! key in a file outside the project (BACKUP_KEY_FILE, default
+//! ~/.kept-backup.key). Whoever can read the bucket cannot read the backups.
+//! Without the key the backups cannot be restored, so a copy of it belongs
+//! somewhere safe off this server.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 use chrono::{Datelike, NaiveDate, Utc};
+use openssl::symm::{Cipher, decrypt_aead, encrypt_aead};
+use rand_core::{OsRng, RngCore};
 
 use crate::storage::Storage;
 
 const PREFIX: &str = "backups/";
 const DAILY: usize = 7;
 const WEEKLY: usize = 4;
+
+/// Starts every encrypted backup; then the nonce, the data and the tag.
+const MAGIC: &[u8] = b"KEPTENC1";
+const NONCE: usize = 12;
+const TAG: usize = 16;
+
+fn key_path() -> PathBuf {
+    match std::env::var("BACKUP_KEY_FILE") {
+        Ok(path) if !path.is_empty() => PathBuf::from(path),
+        _ => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".kept-backup.key"),
+    }
+}
+
+/// The key file holds 64 hex characters.
+fn load_key() -> anyhow::Result<[u8; 32]> {
+    let path = key_path();
+    let text = std::fs::read_to_string(&path).with_context(|| {
+        format!(
+            "no backup key at {} (make one with: server backup-key-new)",
+            path.display()
+        )
+    })?;
+    let text = text.trim();
+    let mut key = [0u8; 32];
+    if text.len() != 64 {
+        bail!("{} is not a backup key", path.display());
+    }
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16)
+            .with_context(|| format!("{} is not a backup key", path.display()))?;
+    }
+    Ok(key)
+}
+
+/// Makes the key file, readable only by this user. Never replaces one: the
+/// old backups would become unreadable. The key itself is not printed.
+pub fn new_key() -> anyhow::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let path = key_path();
+    let mut key = [0u8; 32];
+    OsRng.fill_bytes(&mut key);
+    let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .with_context(|| format!("{} already exists or cannot be made", path.display()))?;
+    writeln!(file, "{hex}")?;
+    println!("made {}", path.display());
+    println!("Keep a copy of this file somewhere safe off this server (a password manager).");
+    println!("Without it, the backups cannot be restored.");
+    Ok(())
+}
+
+fn seal(key: &[u8; 32], plain: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let mut nonce = [0u8; NONCE];
+    OsRng.fill_bytes(&mut nonce);
+    let mut tag = [0u8; TAG];
+    let data = encrypt_aead(
+        Cipher::aes_256_gcm(),
+        key,
+        Some(&nonce),
+        MAGIC,
+        plain,
+        &mut tag,
+    )?;
+    let mut out = Vec::with_capacity(MAGIC.len() + NONCE + data.len() + TAG);
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&data);
+    out.extend_from_slice(&tag);
+    Ok(out)
+}
+
+/// Encrypted backups are decrypted; older plain dumps pass through unchanged.
+fn open(key: impl FnOnce() -> anyhow::Result<[u8; 32]>, bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    let Some(rest) = bytes.strip_prefix(MAGIC) else {
+        return Ok(bytes);
+    };
+    if rest.len() < NONCE + TAG {
+        bail!("the backup is cut short");
+    }
+    let (nonce, rest) = rest.split_at(NONCE);
+    let (data, tag) = rest.split_at(rest.len() - TAG);
+    decrypt_aead(
+        Cipher::aes_256_gcm(),
+        &key()?,
+        Some(nonce),
+        MAGIC,
+        data,
+        tag,
+    )
+    .context("could not decrypt the backup: wrong key, or the file was changed")
+}
 
 fn storage() -> anyhow::Result<Storage> {
     Storage::from_env()?.context("backups go to R2: set the R2_* values in .env")
@@ -53,12 +159,16 @@ pub async fn upload(path: &str) -> anyhow::Result<()> {
     if !bytes.starts_with(b"PGDMP") {
         bail!("{path} is not a pg_dump file; not uploading it");
     }
+    let sealed = seal(&load_key()?, &bytes)?;
     let storage = storage()?;
-    let key = format!("{PREFIX}kept-{}.dump", Utc::now().format("%Y-%m-%dT%H%MZ"));
+    let key = format!(
+        "{PREFIX}kept-{}.dump.enc",
+        Utc::now().format("%Y-%m-%dT%H%MZ")
+    );
     storage
-        .put(&key, &bytes, "application/octet-stream")
+        .put(&key, &sealed, "application/octet-stream")
         .await?;
-    println!("uploaded {key} ({} KB)", bytes.len() / 1024);
+    println!("uploaded {key}, encrypted ({} KB)", sealed.len() / 1024);
 
     let keys: Vec<String> = storage
         .list(PREFIX)
@@ -105,7 +215,7 @@ pub async fn download(name: &str, dest: &str) -> anyhow::Result<()> {
     } else {
         format!("{PREFIX}{}", name.trim_start_matches(PREFIX))
     };
-    let bytes = storage.get(&key).await?;
+    let bytes = open(load_key, storage.get(&key).await?)?;
     std::fs::write(dest, &bytes).with_context(|| format!("writing {dest}"))?;
     println!("saved {key} to {dest} ({} KB)", bytes.len() / 1024);
     Ok(())
@@ -133,6 +243,29 @@ mod tests {
         assert!(keys[53..].iter().all(|k| !prune.contains(k)));
         // Nothing else in the bucket is touched.
         assert!(to_prune(&["backups/notes.txt".to_owned()]).is_empty());
+    }
+
+    #[test]
+    fn encrypted_backups_open_with_the_key_only() {
+        let key = [7u8; 32];
+        let dump = b"PGDMP the database".to_vec();
+        let sealed = seal(&key, &dump).unwrap();
+        assert!(sealed.starts_with(MAGIC));
+        assert!(!sealed.windows(5).any(|w| w == b"PGDMP"));
+        assert_eq!(open(|| Ok(key), sealed.clone()).unwrap(), dump);
+        assert!(open(|| Ok([8u8; 32]), sealed.clone()).is_err());
+        let mut changed = sealed;
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        assert!(open(|| Ok(key), changed).is_err());
+        // Older, plain dumps still restore, without needing a key.
+        assert_eq!(open(|| bail!("no key"), dump.clone()).unwrap(), dump);
+    }
+
+    #[test]
+    fn encrypted_names_keep_their_date() {
+        let k = format!("{PREFIX}kept-2026-10-26T0330Z.dump.enc");
+        assert_eq!(date_of(&k), NaiveDate::from_ymd_opt(2026, 10, 26));
     }
 
     #[test]

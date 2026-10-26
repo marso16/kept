@@ -165,7 +165,7 @@ async fn main() -> anyhow::Result<()> {
                         println!("no open conversation; use /chat <user> or /open <id>");
                         continue;
                     };
-                    let event = ClientEvent::Send { conversation_id, body: line, reply_to: None, attachments: Vec::new() };
+                    let event = ClientEvent::Send { conversation_id, body: line, reply_to: None, attachments: Vec::new(), client_key: None };
                     ws_tx.send(tungstenite::Message::text(serde_json::to_string(&event)?)).await?;
                     continue;
                 }

@@ -2,6 +2,7 @@ mod accounts;
 mod attachments;
 mod avatars;
 mod contacts;
+mod devices;
 mod invites;
 mod me;
 mod messages;
@@ -28,9 +29,21 @@ pub fn router(state: AppState) -> Router {
         .route("/api/register", post(accounts::register))
         .route("/api/login", post(accounts::login))
         .route("/api/logout", post(accounts::logout))
+        .route("/api/recover", post(accounts::recover))
+        .route(
+            "/api/me/recovery-codes",
+            get(accounts::recovery_status).post(accounts::new_recovery_codes),
+        )
         .route("/api/me", get(me::get).delete(me::delete_account))
         .route("/api/me/password", post(me::change_password))
         .route("/api/me/sessions", get(me::sessions))
+        .route("/api/me/devices", get(devices::list))
+        .route("/api/me/devices/{id}", delete(devices::sign_out))
+        .route("/api/link/start", post(devices::start))
+        .route("/api/link/poll", post(devices::poll))
+        .route("/api/link/{code}", get(devices::peek))
+        .route("/api/link/{code}/approve", post(devices::approve))
+        .route("/api/link/{code}/decline", post(devices::decline))
         .route(
             "/api/me/sessions/sign-out-others",
             post(me::sign_out_others),
@@ -115,6 +128,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/conversations/{id}/kept", get(messages::kept))
         .route("/api/conversations/{id}/media", get(messages::media))
         .route("/api/conversations/{id}/polls", post(messages::create_poll))
+        .route(
+            "/api/conversations/{id}/location",
+            post(messages::share_location),
+        )
+        .route(
+            "/api/message/{id}/location",
+            put(messages::move_location).delete(messages::stop_location),
+        )
+        .route("/api/tiles/{z}/{x}/{y}", get(messages::tile))
         .route(
             "/api/conversations/{id}/scheduled",
             get(messages::scheduled).post(messages::schedule),

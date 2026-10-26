@@ -102,13 +102,14 @@ pub async fn send(
     Path(id): Path<i64>,
     Json(req): Json<SendRequest>,
 ) -> Result<(StatusCode, Json<Message>), AppError> {
-    let message = chat::deliver(
+    let message = chat::deliver_once(
         &state,
         &auth.user,
         id,
         &req.body,
         req.reply_to,
         &req.attachments,
+        req.client_key.as_deref(),
     )
     .await?;
     Ok((StatusCode::CREATED, Json(message)))
@@ -350,4 +351,55 @@ pub async fn set_color(
     Ok(Json(
         conversations::set_color(&state, &auth.user, id, req.color.as_deref()).await?,
     ))
+}
+
+pub async fn share_location(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<proto::ShareLocation>,
+) -> Result<(StatusCode, Json<Message>), AppError> {
+    let message = crate::locations::share(&state, &auth.user, id, &req).await?;
+    Ok((StatusCode::CREATED, Json(message)))
+}
+
+pub async fn move_location(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<proto::MoveLocation>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(
+        crate::locations::moved(&state, &auth.user, id, &req).await?,
+    ))
+}
+
+pub async fn stop_location(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Message>, AppError> {
+    Ok(Json(crate::locations::stop(&state, &auth.user, id).await?))
+}
+
+/// A map tile, for signed-in people only (so the server is not an open map proxy).
+pub async fn tile(
+    _auth: AuthUser,
+    Path((z, x, y)): Path<(u8, u32, String)>,
+) -> Result<axum::response::Response, AppError> {
+    use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+    use axum::response::IntoResponse;
+    let y: u32 = y
+        .trim_end_matches(".png")
+        .parse()
+        .map_err(|_| AppError::NotFound("no such tile".into()))?;
+    let bytes = crate::locations::tile(z, x, y).await?;
+    Ok((
+        [
+            (CONTENT_TYPE, "image/png"),
+            (CACHE_CONTROL, "private, max-age=86400"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
