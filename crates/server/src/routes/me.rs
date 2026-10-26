@@ -75,8 +75,15 @@ pub async fn change_password(
     auth: AuthUser,
     Json(req): Json<ChangePassword>,
 ) -> Result<StatusCode, AppError> {
-    crate::account::change_password(&state, &auth, &req.current_password, &req.new_password)
-        .await?;
+    let new_box = req.salt.as_deref().zip(req.key_box.as_deref());
+    crate::account::change_password(
+        &state,
+        &auth,
+        &req.current_password,
+        &req.new_password,
+        new_box,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

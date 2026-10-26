@@ -70,8 +70,10 @@ self.addEventListener("push", (event) => {
       // Kept is already on screen: the open page shows the message itself.
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       if (windows.some((w) => w.visibilityState === "visible")) return;
+      // End to end: the server sends the message sealed; open it with this device's chat key.
+      const opened = data.sealed ? await openSealed(data.sealed) : null;
       await self.registration.showNotification(data.title || "Kept", {
-        body: data.body || "You have a new message",
+        body: opened !== null ? preview((data.prefix || "") + opened) : data.body || "You have a new message",
         tag: data.tag,
         renotify: Boolean(data.tag),
         icon: "/icon-192.png",
@@ -98,3 +100,55 @@ self.addEventListener("notificationclick", (event) => {
     })(),
   );
 });
+
+// ---------- opening sealed messages (as in src/crypto.ts and src/keys.ts) ----------
+
+function unb64u(s) {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function chatKeyRaw(id) {
+  return new Promise((resolve) => {
+    const req = indexedDB.open("kept-keys", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("keys");
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      try {
+        const get = req.result.transaction("keys").objectStore("keys").get(`chat:${id}`);
+        get.onsuccess = () => resolve(get.result || null);
+        get.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    };
+  });
+}
+
+/** The text of "kx1:<chat>:<epoch>:<nonce>:<ciphertext>", or null without the key. */
+async function openSealed(sealed) {
+  try {
+    const [chat, epoch, iv, data] = sealed.slice(4).split(":");
+    const raw = await chatKeyRaw(`${chat}:${epoch}`);
+    if (!raw) return null;
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: unb64u(iv), additionalData: new TextEncoder().encode(`kx1:${chat}:${epoch}`) },
+      key,
+      unb64u(data),
+    );
+    const payload = JSON.parse(new TextDecoder().decode(plain));
+    if (payload.t) return payload.t.split("\n")[0];
+    if (payload.a && payload.a.length) return payload.a.length === 1 ? "Sent a file" : `Sent ${payload.a.length} files`;
+    return "New message";
+  } catch {
+    return null;
+  }
+}
+
+function preview(text) {
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+

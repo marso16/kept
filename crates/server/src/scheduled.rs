@@ -56,6 +56,7 @@ pub async fn schedule(
     check_body(&req.body, false)?;
     check_time(req.send_at)?;
     can_write(state, me, conversation_id).await?;
+    crate::e2e::check_sealed(state, conversation_id, &req.body, false).await?;
     if let Some(id) = req.reply_to {
         let quoted = state.db.message_meta(id).await?;
         if !quoted.is_some_and(|q| q.conversation_id == conversation_id) {
@@ -128,7 +129,19 @@ async fn send(state: &AppState, sender: &User, due: &DueMessage) -> Result<(), A
             .map(|_| id),
         None => None,
     };
-    deliver(state, sender, due.conversation_id, &due.body, reply_to, &[]).await?;
+    deliver(
+        state,
+        sender,
+        due.conversation_id,
+        crate::chat::Outgoing {
+            body: &due.body,
+            reply_to,
+            // Sealed when it was written; the chat may have new keys since.
+            any_epoch: true,
+            ..Default::default()
+        },
+    )
+    .await?;
     Ok(())
 }
 
@@ -154,9 +167,10 @@ pub async fn sweep(state: &AppState) -> Result<(), AppError> {
                     vec![sender.id],
                     Notification {
                         title: "A scheduled message was not sent".into(),
-                        body: push::preview(&message.body),
+                        body: "Open the chat to see it and send it again.".into(),
                         tag: format!("scheduled-{}", message.id),
                         url: format!("/?c={}", message.conversation_id),
+                        ..Default::default()
                     },
                 );
             }

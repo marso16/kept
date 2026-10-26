@@ -4,6 +4,7 @@
 // this device, so a reload picks them up again.
 
 import { api, fetchBlob } from "./api";
+import { withSealed } from "./keys";
 
 /** As the server takes it: millionths of a degree, accuracy in metres. */
 export interface Place {
@@ -45,6 +46,7 @@ const FAR_M = 40;
 
 interface Live {
   id: number;
+  chat: number;
   until: number;
 }
 
@@ -74,9 +76,9 @@ function distance(a: Place, b: Place): number {
   return Math.hypot(dx, dy);
 }
 
-export function startLive(id: number, until: number) {
+export function startLive(id: number, chat: number, until: number) {
   if (watches.has(id) || until <= Date.now() || !("geolocation" in navigator)) return;
-  save([...saved().filter((l) => l.id !== id), { id, until }]);
+  save([...saved().filter((l) => l.id !== id), { id, chat, until }]);
   const entry = { watch: 0, last: null as Place | null, sentAt: Date.now() };
   entry.watch = navigator.geolocation.watchPosition(
     (p) => {
@@ -86,7 +88,12 @@ export function startLive(id: number, until: number) {
       if (Date.now() - entry.sentAt < EVERY_MS && !moved) return;
       entry.last = place;
       entry.sentAt = Date.now();
-      api.moveLocation(id, place).catch(() => stopWatching(id));
+      withSealed(chat, async (sealWith) =>
+        api.moveLocation(
+          id,
+          await sealWith({ t: "", l: { lat: place.lat_e6, lon: place.lon_e6, acc: place.accuracy_m ?? undefined } }),
+        ),
+      ).catch(() => stopWatching(id));
     },
     () => {},
     { enableHighAccuracy: true, maximumAge: 10_000 },
@@ -110,7 +117,7 @@ export async function stopLive(id: number) {
 /** After a reload: keep moving the live locations that have not ended. */
 export function resumeLive() {
   for (const l of saved()) {
-    if (l.until > Date.now()) startLive(l.id, l.until);
+    if (l.until > Date.now() && l.chat) startLive(l.id, l.chat, l.until);
     else stopWatching(l.id);
   }
 }

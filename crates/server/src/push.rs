@@ -61,7 +61,7 @@ pub fn generate_key() -> String {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Default)]
 pub struct Notification {
     pub title: String,
     pub body: String,
@@ -69,6 +69,12 @@ pub struct Notification {
     pub tag: String,
     /// Opened when the notification is clicked.
     pub url: String,
+    /// A sealed message, for browsers to open and show (after `prefix`,
+    /// such as "ana: " in groups) instead of `body`. Never sent to the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
 }
 
 pub struct Push {
@@ -147,7 +153,14 @@ pub fn notify(state: &AppState, users: Vec<i64>, note: Notification) {
         return;
     }
     let payload = serde_json::to_vec(&note).expect("notification serializes");
-    notify_app(state, users.clone(), payload.clone());
+    // The app cannot open sealed text in the background (and FCM payloads are small).
+    let app = Notification {
+        sealed: None,
+        prefix: None,
+        ..note
+    };
+    let app_payload = serde_json::to_vec(&app).expect("notification serializes");
+    notify_app(state, users.clone(), app_payload);
     notify_web(state, users, payload);
 }
 

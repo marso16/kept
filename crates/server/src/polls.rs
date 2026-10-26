@@ -13,6 +13,12 @@ use crate::error::AppError;
 
 fn clean(text: &str, max: usize, what: &str) -> Result<String, AppError> {
     let text = text.trim();
+    // Sealed text is longer than the words in it; the device checks those.
+    let max = if text.starts_with(proto::SEALED_PREFIX) {
+        8_000
+    } else {
+        max
+    };
     if text.is_empty() {
         return Err(AppError::BadRequest(format!("{what} is empty")));
     }
@@ -51,6 +57,10 @@ pub async fn create(
         _ => {}
     }
     let members = can_write(state, me, conversation_id).await?;
+    let texts: Vec<&str> = std::iter::once(question.as_str())
+        .chain(items.iter().map(String::as_str))
+        .collect();
+    crate::e2e::check_all_sealed(state, conversation_id, &texts).await?;
     let multiple = req.kind == PollKind::Poll && req.multiple;
     let message = state
         .db
@@ -143,6 +153,7 @@ pub async fn add_item(
         )));
     }
     let text = clean(text, MAX_ITEM_CHARS, "the item")?;
+    crate::e2e::check_sealed(state, meta.conversation_id, &text, false).await?;
     state.db.add_poll_item(poll_id, me.id, &text).await?;
     updated(state, &meta).await
 }

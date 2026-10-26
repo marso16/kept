@@ -1,9 +1,9 @@
 // Mirrors crates/proto/src/lib.rs. Keep the two in sync.
 
-/** A place on the map; coordinates in millionths of a degree. */
+/** A place on the map; coordinates (millionths of a degree) come from the sealed message. */
 export interface Location {
-  lat_e6: number;
-  lon_e6: number;
+  lat_e6?: number;
+  lon_e6?: number;
   accuracy_m?: number;
   /** Live sharing: when it stops (Unix ms). Absent: sent once. */
   live_until?: number;
@@ -11,6 +11,8 @@ export interface Location {
 }
 
 export interface Message {
+  /** Sealed for keys this device does not have (end to end). */
+  unreadable?: boolean;
   /** A place: sent once, or shared live. */
   location?: Location;
   /** On my own message as it is first stored: the key my device sent it with. */
@@ -106,6 +108,10 @@ export interface Attachment {
   has_thumb: boolean;
   /** Set for voice messages. */
   voice?: Voice;
+  /** The file's own key (from the sealed message), for opening it. */
+  key?: string;
+  /** A tiny preview of a picture (data: URL), from the sealed message. */
+  preview?: string;
 }
 
 export interface Voice {
@@ -198,6 +204,19 @@ export interface AuthResponse {
   username: string;
   /** Only when an account was just created: shown once. */
   recovery_codes?: string[];
+  /** My private key, locked with the password (or for this new device). */
+  key_box?: string;
+  salt?: string;
+  /** An account from before encryption: this device sets up its keys now. */
+  needs_keys?: boolean;
+}
+
+/** An account's keys as made on the device; the private key only locked. */
+export interface AccountKeys {
+  salt: string;
+  public_key: string;
+  key_box: string;
+  recovery: { verifier: string; key_box: string }[];
 }
 
 /** One signed-in device, as listed in Profile. */

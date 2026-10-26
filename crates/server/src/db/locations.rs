@@ -4,7 +4,7 @@ use proto::{Location, Message};
 
 use super::{Db, User};
 
-type LocationRow = (i64, i32, i32, Option<i32>, Option<i64>, i64);
+type LocationRow = (i64, Option<i64>, i64);
 
 impl Db {
     pub(super) async fn fill_locations(&self, messages: &mut [Message]) -> sqlx::Result<()> {
@@ -17,7 +17,7 @@ impl Db {
             return Ok(());
         }
         let rows: Vec<LocationRow> = sqlx::query_as(
-            "SELECT message_id, lat_e6, lon_e6, accuracy_m,
+            "SELECT message_id,
                     (extract(epoch FROM live_until) * 1000)::BIGINT,
                     (extract(epoch FROM updated_at) * 1000)::BIGINT
              FROM message_locations WHERE message_id = ANY($1)",
@@ -27,13 +27,10 @@ impl Db {
         .await?;
         let mut by_message: HashMap<i64, Location> = rows
             .into_iter()
-            .map(|(id, lat_e6, lon_e6, accuracy_m, live_until, updated_at)| {
+            .map(|(id, live_until, updated_at)| {
                 (
                     id,
                     Location {
-                        lat_e6,
-                        lon_e6,
-                        accuracy_m,
                         live_until,
                         updated_at,
                     },
@@ -46,34 +43,32 @@ impl Db {
         Ok(())
     }
 
-    /// Stores a message carrying a place; `live_minutes` makes it live.
+    /// Stores a message carrying a place (sealed in `body`); `live_minutes`
+    /// makes it live.
     pub async fn insert_location_message(
         &self,
         conversation_id: i64,
         sender: &User,
-        place: (i32, i32, Option<i32>),
+        body: &str,
         live_minutes: Option<u32>,
     ) -> sqlx::Result<Option<Message>> {
-        let (lat_e6, lon_e6, accuracy_m) = place;
         let mut tx = self.pool.begin().await?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO messages (conversation_id, sender_id, body, fade_at)
-             SELECT $1, $2, '', now() + make_interval(secs => c.fade_after_secs::DOUBLE PRECISION)
+             SELECT $1, $2, $3, now() + make_interval(secs => c.fade_after_secs::DOUBLE PRECISION)
              FROM conversations c WHERE c.id = $1
              RETURNING id",
         )
         .bind(conversation_id)
         .bind(sender.id)
+        .bind(body)
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query(
-            "INSERT INTO message_locations (message_id, lat_e6, lon_e6, accuracy_m, live_until)
-             VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))",
+            "INSERT INTO message_locations (message_id, live_until)
+             VALUES ($1, now() + make_interval(mins => $2))",
         )
         .bind(id)
-        .bind(lat_e6)
-        .bind(lon_e6)
-        .bind(accuracy_m)
         .bind(live_minutes.map(|m| m as i32))
         .execute(&mut *tx)
         .await?;
@@ -81,26 +76,27 @@ impl Db {
         self.message(id).await
     }
 
-    /// Moves a live location; false unless it is still live.
-    pub async fn move_location(
-        &self,
-        message_id: i64,
-        place: (i32, i32, Option<i32>),
-    ) -> sqlx::Result<bool> {
-        let (lat_e6, lon_e6, accuracy_m) = place;
-        Ok(sqlx::query(
-            "UPDATE message_locations
-             SET lat_e6 = $2, lon_e6 = $3, accuracy_m = $4, updated_at = now()
+    /// Moves a live location (a new sealed body); false unless it is still live.
+    pub async fn move_location(&self, message_id: i64, body: &str) -> sqlx::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let live = sqlx::query(
+            "UPDATE message_locations SET updated_at = now()
              WHERE message_id = $1 AND live_until > now()",
         )
         .bind(message_id)
-        .bind(lat_e6)
-        .bind(lon_e6)
-        .bind(accuracy_m)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?
         .rows_affected()
-            == 1)
+            == 1;
+        if live {
+            sqlx::query("UPDATE messages SET body = $2 WHERE id = $1")
+                .bind(message_id)
+                .bind(body)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(live)
     }
 
     /// Ends live sharing now; false if it was not live.
@@ -130,39 +126,28 @@ mod tests {
         let (a, b) = (user(&db, "a1").await, user(&db, "b1").await);
         let ab = db.direct_conversation(a.id, b.id).await.unwrap();
         let once = db
-            .insert_location_message(ab, &a, (33_888_000, 35_495_000, Some(20)), None)
+            .insert_location_message(ab, &a, "kx1:here", None)
             .await
             .unwrap()
             .unwrap();
-        let place = once.location.unwrap();
-        assert_eq!(
-            (place.lat_e6, place.lon_e6, place.live_until),
-            (33_888_000, 35_495_000, None)
-        );
+        assert_eq!(once.body, "kx1:here");
+        assert_eq!(once.location.unwrap().live_until, None);
         // A place sent once does not move.
-        assert!(!db.move_location(once.id, (1, 2, None)).await.unwrap());
+        assert!(!db.move_location(once.id, "kx1:there").await.unwrap());
 
         let live = db
-            .insert_location_message(ab, &a, (33_888_000, 35_495_000, None), Some(15))
+            .insert_location_message(ab, &a, "kx1:here", Some(15))
             .await
             .unwrap()
             .unwrap();
         assert!(live.location.as_ref().unwrap().live_until.is_some());
-        assert!(
-            db.move_location(live.id, (33_890_000, 35_500_000, Some(8)))
-                .await
-                .unwrap()
+        assert!(db.move_location(live.id, "kx1:there").await.unwrap());
+        assert_eq!(
+            db.message(live.id).await.unwrap().unwrap().body,
+            "kx1:there"
         );
-        let moved = db
-            .message(live.id)
-            .await
-            .unwrap()
-            .unwrap()
-            .location
-            .unwrap();
-        assert_eq!((moved.lat_e6, moved.accuracy_m), (33_890_000, Some(8)));
         assert!(db.stop_location(live.id).await.unwrap());
-        assert!(!db.move_location(live.id, (1, 2, None)).await.unwrap());
+        assert!(!db.move_location(live.id, "kx1:elsewhere").await.unwrap());
 
         // Deleting the message takes the place with it.
         db.delete_message(live.id).await.unwrap();

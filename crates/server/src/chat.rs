@@ -16,6 +16,13 @@ pub(crate) fn check_body(body: &str, has_files: bool) -> Result<(), AppError> {
     if body.trim().is_empty() && !has_files {
         return Err(AppError::BadRequest("message is empty".into()));
     }
+    // Sealed text is checked for size on the device; here only its envelope.
+    if body.starts_with(proto::SEALED_PREFIX) {
+        if body.len() > proto::MAX_SEALED_CHARS {
+            return Err(AppError::BadRequest("message is too long".into()));
+        }
+        return Ok(());
+    }
     if body.chars().count() > MAX_BODY_CHARS {
         return Err(AppError::BadRequest(format!(
             "message exceeds {MAX_BODY_CHARS} characters"
@@ -77,16 +84,19 @@ pub fn mentioned(body: &str, members: &[(i64, String)], writer: i64) -> Vec<i64>
 }
 
 /// Records who a group message mentions; direct chats have no mentions.
+/// The device names them (`names`, without "@"), since the text is sealed.
 async fn record_mentions(
     state: &AppState,
     writer: i64,
     message: &Message,
+    names: &[String],
 ) -> Result<Vec<i64>, AppError> {
     if !state.db.is_group(message.conversation_id).await? {
         return Ok(Vec::new());
     }
     let members = state.db.member_names(message.conversation_id).await?;
-    let ids = mentioned(&message.body, &members, writer);
+    let named: Vec<String> = names.iter().take(64).map(|n| format!("@{n}")).collect();
+    let ids = mentioned(&named.join(" "), &members, writer);
     state.db.set_mentions(message.id, &ids).await?;
     Ok(ids)
 }
@@ -97,24 +107,20 @@ pub(crate) fn send_all(state: &AppState, members: &[i64], event: &ServerEvent) {
     }
 }
 
-pub async fn deliver(
-    state: &AppState,
-    sender: &User,
-    conversation_id: i64,
-    body: &str,
-    reply_to: Option<i64>,
-    attachments: &[i64],
-) -> Result<Message, AppError> {
-    deliver_once(
-        state,
-        sender,
-        conversation_id,
-        body,
-        reply_to,
-        attachments,
-        None,
-    )
-    .await
+/// A message as a device sends it.
+#[derive(Default)]
+pub struct Outgoing<'a> {
+    /// Sealed on the device (see `crate::e2e`).
+    pub body: &'a str,
+    pub reply_to: Option<i64>,
+    pub attachments: &'a [i64],
+    /// Makes sending again safe (see `deliver`).
+    pub client_key: Option<&'a str>,
+    /// Who a group message mentions; the server cannot read the text.
+    pub mentions: &'a [String],
+    /// Scheduled messages were sealed when written; the chat's key may have
+    /// changed since.
+    pub any_epoch: bool,
 }
 
 /// Longest key a device may send with a message.
@@ -123,16 +129,13 @@ const MAX_CLIENT_KEY: usize = 64;
 /// Sends a message; with a `client_key`, sending it again (after a lost
 /// connection) returns the message already stored instead of a copy. That
 /// copy goes back to the sender's devices only.
-pub async fn deliver_once(
+pub async fn deliver(
     state: &AppState,
     sender: &User,
     conversation_id: i64,
-    body: &str,
-    reply_to: Option<i64>,
-    attachments: &[i64],
-    client_key: Option<&str>,
+    out: Outgoing<'_>,
 ) -> Result<Message, AppError> {
-    let client_key = client_key.filter(|k| !k.is_empty());
+    let client_key = out.client_key.filter(|k| !k.is_empty());
     if client_key.is_some_and(|k| k.len() > MAX_CLIENT_KEY) {
         return Err(AppError::BadRequest("client_key is too long".into()));
     }
@@ -145,7 +148,7 @@ pub async fn deliver_once(
             .send(sender.id, &ServerEvent::Message(sent.clone()));
         return Ok(sent);
     }
-    let mut attachments = attachments.to_vec();
+    let mut attachments = out.attachments.to_vec();
     attachments.sort_unstable();
     attachments.dedup();
     if attachments.len() > MAX_ATTACHMENTS_PER_MESSAGE {
@@ -153,9 +156,10 @@ pub async fn deliver_once(
             "a message can carry at most {MAX_ATTACHMENTS_PER_MESSAGE} files"
         )));
     }
-    check_body(body, !attachments.is_empty())?;
+    check_body(out.body, !attachments.is_empty())?;
     let members = can_write(state, sender, conversation_id).await?;
-    if let Some(id) = reply_to {
+    crate::e2e::check_sealed(state, conversation_id, out.body, out.any_epoch).await?;
+    if let Some(id) = out.reply_to {
         let quoted = state.db.message_meta(id).await?;
         if !quoted.is_some_and(|q| q.conversation_id == conversation_id) {
             return Err(AppError::BadRequest(
@@ -168,8 +172,8 @@ pub async fn deliver_once(
         .insert_message_keyed(
             conversation_id,
             sender,
-            body,
-            reply_to,
+            out.body,
+            out.reply_to,
             &attachments,
             client_key,
         )
@@ -185,7 +189,7 @@ pub async fn deliver_once(
         AppError::BadRequest("those files cannot be sent: upload them to this chat first".into())
     })?;
     message.client_key = client_key.map(str::to_owned);
-    let mentions = record_mentions(state, sender.id, &message).await?;
+    let mentions = record_mentions(state, sender.id, &message, out.mentions).await?;
     send_all(state, &members, &ServerEvent::Message(message.clone()));
     notify_members(state, sender, &members, &message, &mentions).await;
     Ok(message)
@@ -208,11 +212,12 @@ pub(crate) async fn notify_members(
     if others.is_empty() || state.push.is_none() {
         return;
     }
+    // The text is sealed: devices that can open it (browsers) show it;
+    // the rest say what kind of message it is.
+    let sealed = message.body.starts_with(proto::SEALED_PREFIX);
     let text = match &message.poll {
-        Some(poll) if poll.kind == PollKind::Poll => {
-            format!("Poll: {}", push::preview(&message.body))
-        }
-        Some(_) => format!("List: {}", push::preview(&message.body)),
+        Some(poll) if poll.kind == PollKind::Poll => "Poll".to_owned(),
+        Some(_) => "Shared list".to_owned(),
         None if message.location.is_some() => {
             if message
                 .location
@@ -224,9 +229,16 @@ pub(crate) async fn notify_members(
                 "📍 Shared a location".to_owned()
             }
         }
-        None if message.body.trim().is_empty() => describe_files(message),
+        None if !message.attachments.is_empty() => describe_files(message),
+        None if sealed => "New message".to_owned(),
         None => push::preview(&message.body),
     };
+    // Browsers open it themselves (sw.js); kept small to fit a notification.
+    let sealed = (sealed
+        && message.poll.is_none()
+        && message.location.is_none()
+        && message.body.len() <= 3000)
+        .then(|| message.body.clone());
     // Groups show their name as the title; direct chats show the sender.
     let group = state
         .db
@@ -234,6 +246,7 @@ pub(crate) async fn notify_members(
         .await
         .ok()
         .flatten();
+    let group_name = group.clone();
     let (title, body, mention_body) = match group {
         Some(title) => (
             title,
@@ -266,6 +279,11 @@ pub(crate) async fn notify_members(
                 body: mention_body,
                 tag: tag.clone(),
                 url: url.clone(),
+                sealed: sealed.clone(),
+                prefix: group_name
+                    .is_some()
+                    .then(|| format!("{} mentioned you: ", sender.username))
+                    .or(Some(String::new())),
             },
         );
     }
@@ -277,6 +295,12 @@ pub(crate) async fn notify_members(
             body,
             tag,
             url,
+            prefix: sealed.as_ref().map(|_| {
+                group_name
+                    .as_ref()
+                    .map_or_else(String::new, |_| format!("{}: ", sender.username))
+            }),
+            sealed,
         },
     );
 }
@@ -330,7 +354,13 @@ pub(crate) async fn broadcast_update(
     Ok(message)
 }
 
-pub async fn edit(state: &AppState, me: &User, id: i64, body: &str) -> Result<Message, AppError> {
+pub async fn edit(
+    state: &AppState,
+    me: &User,
+    id: i64,
+    body: &str,
+    mentions: &[String],
+) -> Result<Message, AppError> {
     let meta = own_message(state, me, id).await?;
     let current = state.db.message(id).await?;
     if current.as_ref().is_some_and(|m| m.poll.is_some()) {
@@ -347,10 +377,11 @@ pub async fn edit(state: &AppState, me: &User, id: i64, body: &str) -> Result<Me
         ));
     }
     can_write(state, me, meta.conversation_id).await?;
+    crate::e2e::check_sealed(state, meta.conversation_id, body, false).await?;
     state.db.edit_message(id, body).await?;
     let message = broadcast_update(state, &meta, id).await?;
     // Mentions follow the new text; nobody is notified again.
-    record_mentions(state, me.id, &message).await?;
+    record_mentions(state, me.id, &message, mentions).await?;
     Ok(message)
 }
 

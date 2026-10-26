@@ -3,6 +3,7 @@
 // messages written while offline. Kept in IndexedDB, one entry per account;
 // signing out removes it.
 
+import type { SealedFile } from "./crypto";
 import type { ContactList, Conversation, Message, Profile } from "./types";
 
 export interface Snapshot {
@@ -21,6 +22,11 @@ export interface OutboxItem {
   body: string;
   reply_to: number | null;
   created: number;
+  /** Uploaded files it carries, with their keys (sealed with the text when sent). */
+  attachments?: number[];
+  files?: SealedFile[];
+  /** Who a group message mentions. */
+  mentions?: string[];
   /** Set when the server refused it (it will not be retried by itself). */
   failed?: string;
 }

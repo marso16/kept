@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use proto::{Device, LinkPoll, LinkRequest, LinkStart};
+use proto::{Device, LinkApprove, LinkBegin, LinkPoll, LinkRequest, LinkStart};
 
 use super::accounts::{device_label, issue_session};
 use crate::AppState;
@@ -30,8 +30,14 @@ pub async fn sign_out(
 pub async fn start(
     State(state): State<AppState>,
     headers: HeaderMap,
+    body: Option<Json<LinkBegin>>,
 ) -> Result<Json<LinkStart>, AppError> {
-    let (code, secret) = state.device_links.start(device_label(&headers))?;
+    let public_key = body
+        .and_then(|Json(b)| b.public_key)
+        .filter(|k| !k.is_empty() && k.len() <= 512);
+    let (code, secret) = state
+        .device_links
+        .start(device_label(&headers), public_key)?;
     Ok(Json(LinkStart {
         code,
         secret,
@@ -48,14 +54,18 @@ pub async fn poll(
     match state.device_links.poll(&req.code, &req.secret) {
         Poll::Waiting => Ok(StatusCode::ACCEPTED.into_response()),
         Poll::Gone => Ok(StatusCode::GONE.into_response()),
-        Poll::Approved(user, device) => {
+        Poll::Approved(user, device, key_box) => {
             if state.db.is_suspended(user.id).await? {
                 return Err(AppError::Forbidden("this account is suspended".into()));
             }
             tracing::info!(username = %user.username, "signed in a computer with the phone");
-            Ok(issue_session(&state, user, &device, Vec::new())
-                .await?
-                .into_response())
+            let Json(mut session) = issue_session(&state, user, &device, Vec::new()).await?;
+            // The private key comes locked for this computer, not with the password.
+            if key_box.is_some() {
+                session.key_box = key_box;
+                session.salt = None;
+            }
+            Ok(Json(session).into_response())
         }
     }
 }
@@ -66,17 +76,18 @@ pub async fn peek(
     auth: AuthUser,
     Path(code): Path<String>,
 ) -> Result<Json<LinkRequest>, AppError> {
-    Ok(Json(LinkRequest {
-        device: devices::peek(&state, &auth, &code)?,
-    }))
+    let (device, public_key) = devices::peek(&state, &auth, &code)?;
+    Ok(Json(LinkRequest { device, public_key }))
 }
 
 pub async fn approve(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(code): Path<String>,
+    body: Option<Json<LinkApprove>>,
 ) -> Result<StatusCode, AppError> {
-    devices::approve(&state, &auth, &code)?;
+    let key_box = body.and_then(|Json(b)| b.key_box);
+    devices::approve(&state, &auth, &code, key_box)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

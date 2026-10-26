@@ -118,9 +118,12 @@ struct Waiting {
     secret_hash: String,
     /// The computer's browser, shown on the phone.
     device: String,
+    /// The computer's one-time public key; the code is derived from it.
+    public_key: Option<String>,
     expires: Instant,
-    /// Set by the phone: who signs in.
-    approved: Option<User>,
+    /// Set by the phone: who signs in, and their private key locked for
+    /// the computer's one-time key.
+    approved: Option<(User, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -135,6 +138,18 @@ fn new_code() -> String {
         .collect()
 }
 
+/// The code for a computer's one-time public key: the phone derives it too,
+/// so it knows the key it locks its private key for is that computer's.
+/// (Same as codeFor() in frontend/src/crypto.ts.)
+pub fn code_for_key(public_key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(public_key.as_bytes())
+        .iter()
+        .take(8)
+        .map(|b| CODE_ALPHABET[*b as usize % CODE_ALPHABET.len()] as char)
+        .collect()
+}
+
 /// Codes are compared without case, spaces or dashes.
 fn normalise(code: &str) -> String {
     code.chars()
@@ -146,29 +161,50 @@ fn normalise(code: &str) -> String {
 /// What the computer's ask returns.
 pub enum Poll {
     Waiting,
-    Approved(User, String),
+    /// Who signs in, the computer's name, and their private key locked for it.
+    Approved(User, String, Option<String>),
     Gone,
 }
 
 impl Links {
-    /// A new code for a computer; returns (code, secret).
-    pub fn start(&self, device: String) -> Result<(String, String), AppError> {
+    /// A new code for a computer; returns (code, secret). With a one-time
+    /// public key, the code is derived from it.
+    pub fn start(
+        &self,
+        device: String,
+        public_key: Option<String>,
+    ) -> Result<(String, String), AppError> {
         let now = Instant::now();
         let mut open = self.open.lock().unwrap();
         open.retain(|_, w| w.expires > now);
         if open.len() >= MAX_WAITING {
             return Err(AppError::TooManyRequests);
         }
-        let mut code = new_code();
-        while open.contains_key(&code) {
-            code = new_code();
-        }
+        let code = match &public_key {
+            Some(key) => {
+                let code = code_for_key(key);
+                if open.contains_key(&code) {
+                    return Err(AppError::Conflict(
+                        "make a new one-time key and try again".into(),
+                    ));
+                }
+                code
+            }
+            None => {
+                let mut code = new_code();
+                while open.contains_key(&code) {
+                    code = new_code();
+                }
+                code
+            }
+        };
         let secret = new_token();
         open.insert(
             code.clone(),
             Waiting {
                 secret_hash: hash_token(&secret),
                 device,
+                public_key,
                 expires: now + LINK_TTL,
                 approved: None,
             },
@@ -176,19 +212,20 @@ impl Links {
         Ok((code, secret))
     }
 
-    /// Which browser is asking, if the code is live and not yet approved.
-    pub fn device(&self, code: &str) -> Option<String> {
+    /// Which browser is asking (and its one-time key), if the code is live
+    /// and not yet approved.
+    pub fn device(&self, code: &str) -> Option<(String, Option<String>)> {
         let open = self.open.lock().unwrap();
         open.get(&normalise(code))
             .filter(|w| w.expires > Instant::now() && w.approved.is_none())
-            .map(|w| w.device.clone())
+            .map(|w| (w.device.clone(), w.public_key.clone()))
     }
 
-    pub fn approve(&self, code: &str, user: &User) -> bool {
+    pub fn approve(&self, code: &str, user: &User, key_box: Option<String>) -> bool {
         let mut open = self.open.lock().unwrap();
         match open.get_mut(&normalise(code)) {
             Some(w) if w.expires > Instant::now() && w.approved.is_none() => {
-                w.approved = Some(user.clone());
+                w.approved = Some((user.clone(), key_box));
                 true
             }
             _ => false,
@@ -217,12 +254,17 @@ impl Links {
             return Poll::Waiting;
         }
         let w = open.remove(&code).expect("checked above");
-        Poll::Approved(w.approved.expect("checked above"), w.device)
+        let (user, key_box) = w.approved.expect("checked above");
+        Poll::Approved(user, w.device, key_box)
     }
 }
 
 /// The phone checks the code before showing "Sign in on this computer?".
-pub fn peek(state: &AppState, auth: &AuthUser, code: &str) -> Result<String, AppError> {
+pub fn peek(
+    state: &AppState,
+    auth: &AuthUser,
+    code: &str,
+) -> Result<(String, Option<String>), AppError> {
     let key = format!("link:{}", auth.user.id);
     if state
         .limiter
@@ -238,9 +280,19 @@ pub fn peek(state: &AppState, auth: &AuthUser, code: &str) -> Result<String, App
     })
 }
 
-pub fn approve(state: &AppState, auth: &AuthUser, code: &str) -> Result<(), AppError> {
-    peek(state, auth, code)?;
-    if !state.device_links.approve(code, &auth.user) {
+pub fn approve(
+    state: &AppState,
+    auth: &AuthUser,
+    code: &str,
+    key_box: Option<String>,
+) -> Result<(), AppError> {
+    let (_, public_key) = peek(state, auth, code)?;
+    if public_key.is_some() && key_box.as_deref().is_none_or(|b| b.len() > 4096) {
+        return Err(AppError::BadRequest(
+            "the computer needs your key: update Kept on this phone".into(),
+        ));
+    }
+    if !state.device_links.approve(code, &auth.user, key_box) {
         return Err(AppError::BadRequest(
             "that code expired. Get a new one on the computer.".into(),
         ));
@@ -272,26 +324,49 @@ mod tests {
     #[test]
     fn a_code_signs_in_once_and_only_with_the_secret() {
         let links = Links::default();
-        let (code, secret) = links.start("Chrome on Windows".into()).unwrap();
+        let (code, secret) = links.start("Chrome on Windows".into(), None).unwrap();
         assert!(matches!(links.poll(&code, &secret), Poll::Waiting));
         assert!(matches!(links.poll(&code, "wrong"), Poll::Gone));
         let typed = format!("{}-{}", &code[..4], &code[4..]).to_lowercase();
-        assert_eq!(links.device(&typed).as_deref(), Some("Chrome on Windows"));
+        assert_eq!(
+            links.device(&typed).map(|d| d.0).as_deref(),
+            Some("Chrome on Windows")
+        );
         let me = User {
             id: 1,
             username: "ana".into(),
         };
-        assert!(links.approve(&typed, &me));
-        assert!(!links.approve(&code, &me));
+        assert!(links.approve(&typed, &me, Some("box".into())));
+        assert!(!links.approve(&code, &me, None));
         assert!(links.device(&code).is_none());
-        assert!(matches!(links.poll(&code, &secret), Poll::Approved(u, _) if u.id == 1));
+        assert!(matches!(
+            links.poll(&code, &secret),
+            Poll::Approved(u, _, Some(b)) if u.id == 1 && b == "box"
+        ));
         assert!(matches!(links.poll(&code, &secret), Poll::Gone));
+    }
+
+    #[test]
+    fn a_one_time_key_decides_the_code() {
+        let links = Links::default();
+        let (code, _) = links.start("Edge".into(), Some("the-key".into())).unwrap();
+        assert_eq!(code, code_for_key("the-key"));
+        assert_eq!(code.len(), 8);
+        // The same key twice at once is refused.
+        assert!(links.start("Edge".into(), Some("the-key".into())).is_err());
+        assert_eq!(links.device(&code).unwrap().1.as_deref(), Some("the-key"));
+    }
+
+    #[test]
+    fn codes_match_the_web_app() {
+        // codeFor("the-key") in frontend/src/crypto.ts gives the same.
+        assert_eq!(code_for_key("the-key"), "VGDVWYFM");
     }
 
     #[test]
     fn a_declined_code_is_gone() {
         let links = Links::default();
-        let (code, secret) = links.start("Firefox".into()).unwrap();
+        let (code, secret) = links.start("Firefox".into(), None).unwrap();
         links.decline(&code);
         assert!(matches!(links.poll(&code, &secret), Poll::Gone));
     }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { approveComputer } from "../account";
 import { errorText, toast } from "../actions";
 import { api } from "../api";
 import { useBackClose } from "../back";
@@ -14,6 +15,7 @@ export function LinkApproveDialog() {
 
 function LinkApprove({ code }: { code: string }) {
   const [device, setDevice] = useState<string | null>(null);
+  const [computerKey, setComputerKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const close = () => setState({ linkCode: null });
@@ -21,7 +23,10 @@ function LinkApprove({ code }: { code: string }) {
 
   useEffect(() => {
     api.linkPeek(code).then(
-      (r) => setDevice(r.device),
+      (r) => {
+        setDevice(r.device);
+        setComputerKey(r.public_key);
+      },
       (e) => setError(errorText(e)),
     );
   }, [code]);
@@ -30,7 +35,8 @@ function LinkApprove({ code }: { code: string }) {
     setBusy(true);
     try {
       if (yes) {
-        await api.linkApprove(code);
+        // Checks the computer's key against the code, then locks this account's key for it.
+        await approveComputer(code, computerKey);
         toast("Signed in on the computer.");
       } else {
         await api.linkDecline(code).catch(() => {});

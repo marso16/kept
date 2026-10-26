@@ -102,14 +102,19 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: User, session: 
                 reply_to,
                 attachments,
                 client_key,
-            }) => chat::deliver_once(
+                mentions,
+            }) => chat::deliver(
                 &state,
                 &user,
                 conversation_id,
-                &body,
-                reply_to,
-                &attachments,
-                client_key.as_deref(),
+                chat::Outgoing {
+                    body: &body,
+                    reply_to,
+                    attachments: &attachments,
+                    client_key: client_key.as_deref(),
+                    mentions: &mentions,
+                    any_epoch: false,
+                },
             )
             .await
             .err(),

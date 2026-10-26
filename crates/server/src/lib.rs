@@ -10,6 +10,7 @@ pub mod contacts;
 pub mod conversations;
 pub mod db;
 pub mod devices;
+pub mod e2e;
 pub mod error;
 pub mod fade;
 pub mod fcm;

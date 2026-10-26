@@ -1,10 +1,12 @@
 // Everything the UI can do. Components call these; these talk to the server and the store.
 
+import * as account from "./account";
+import { forgetKeys, loadMyKeys, openAll, setKeyChangeHandler, withSealed } from "./keys";
 import { endAllLive, resumeLive } from "./location";
 import { App } from "@capacitor/app";
 import { isNative } from "./platform";
 import { ApiError, api, fetchBlob, setToken, setUnauthorizedHandler } from "./api";
-import { clearFiles } from "./files";
+import { clearFiles, sealedFiles } from "./files";
 import { disablePush, registerServiceWorker } from "./push";
 import { resetAppPush } from "./apppush";
 import { openSocket } from "./socket";
@@ -70,25 +72,37 @@ function without<K extends string | number, T>(record: Record<K, T>, key: K): Re
 // ---------- session ----------
 
 export async function signIn(mode: "login" | "register", username: string, password: string) {
-  const res = mode === "login" ? await api.login(username, password) : await api.register(username, password);
-  begin(res);
+  const { res, codes } =
+    mode === "login" ? await account.signIn(username, password) : await account.register(username, password);
+  begin(res, codes);
 }
 
-/** A session from elsewhere (the phone approved this computer). */
+/** A session from elsewhere (the phone approved this computer), with the key it sent. */
 export function signInWith(res: AuthResponse) {
-  begin(res);
+  begin(res, null);
 }
 
-/** Forgot the password: a recovery code sets a new one and signs in. */
+/** Forgot the password: a recovery code opens the keys again, with a new password. */
 export async function recoverAccount(username: string, code: string, newPassword: string) {
-  begin(await api.recover(username, code, newPassword));
+  const { res, codes } = await account.recover(username, code, newPassword);
+  begin(res, codes);
   toast("You are back in. Every other device was signed out.");
 }
 
-function begin(res: AuthResponse) {
+/** A device signed in but without its keys (from before encryption): the password opens them. */
+export async function unlockKeys(password: string) {
+  const { session } = getState();
+  if (!session) return;
+  setToken(session.token);
+  const codes = await account.unlock(session.username, password, session.token);
+  setState({ locked: false, freshCodes: codes });
+  start();
+}
+
+function begin(res: AuthResponse, codes: string[] | null) {
   const session = { token: res.token, username: res.username };
   saveSession(session);
-  setState({ session, freshCodes: res.recovery_codes?.length ? res.recovery_codes : null });
+  setState({ session, locked: false, freshCodes: codes?.length ? codes : null });
   start();
 }
 
@@ -97,6 +111,17 @@ export function start() {
   const { session } = getState();
   if (!session) return;
   setToken(session.token);
+  void loadMyKeys(session.username).then((ready) => {
+    if (getState().session?.username !== session.username) return;
+    // Without its keys this device can read nothing: ask for the password first.
+    if (!ready) setState({ locked: true });
+    else connect();
+  });
+}
+
+function connect() {
+  const { session } = getState();
+  if (!session) return;
   loadDrafts(session.username);
   void restoreOffline(session.username);
   resumeLive();
@@ -109,7 +134,10 @@ export function start() {
   connectGroupCalls((event) => socket?.send(event) ?? false, toast);
   socket = openSocket({
     ticket: async () => (await api.wsTicket()).ticket,
-    onEvent,
+    // Opened in order: each event waits for the one before it.
+    onEvent: (event) => {
+      events = events.then(() => openAll(event)).then(onEvent, () => onEvent(event));
+    },
     onStatus: (online) => {
       setState({ online });
       if (online) void flushOutbox();
@@ -130,6 +158,8 @@ export function start() {
   });
 }
 
+let events: Promise<void> = Promise.resolve();
+
 export function signOut(callServer = true) {
   // Stop this device's notifications first, then end the session, using the
   // token captured here (it is cleared below).
@@ -139,6 +169,7 @@ export function signOut(callServer = true) {
   // This device's offline copy goes too: the next person here must not see it.
   if (username) void clearOffline(username);
   clearTimeout(snapshotTimer);
+  void forgetKeys();
   endAllLive();
   void (async () => {
     await disablePush(callServer ? session : null).catch(() => {});
@@ -160,6 +191,12 @@ export function signOut(callServer = true) {
 }
 
 setUnauthorizedHandler(() => signOut(false));
+
+// Someone's key changed since this device first saw it: their account was
+// made again, or someone is in between. Say so; they can compare codes.
+setKeyChangeHandler((names) =>
+  toast(`${names.join(", ")}'s security code changed. Compare it with them: chat menu, Encryption.`),
+);
 // A restored session's token is needed by anything that loads on first render,
 // before App's effect calls start().
 setToken(getState().session?.token ?? null);
@@ -251,7 +288,19 @@ async function flushOutbox() {
       if (item.failed || !getState().outbox.some((o) => o.key === item.key)) continue;
       tried.set(item.key, Date.now());
       try {
-        receive(await api.send(item.conversation_id, item.body, item.reply_to ?? undefined, [], item.key));
+        const sent = await withSealed(item.conversation_id, async (sealWith) => {
+          const files = item.files ?? [];
+          const sealed = await sealWith({ t: item.body, ...(files.length ? { a: files } : {}) });
+          return api.send(
+            item.conversation_id,
+            sealed,
+            item.reply_to ?? undefined,
+            item.attachments ?? [],
+            item.key,
+            item.mentions ?? [],
+          );
+        });
+        receive(sent);
       } catch (e) {
         if (e instanceof ApiError && e.status !== 401) {
           markFailed(item.key, errorText(e));
@@ -524,7 +573,20 @@ export async function createPoll(
   id: number,
   poll: { kind: Poll["kind"]; question: string; items: string[]; multiple: boolean },
 ) {
-  receive(await api.createPoll(id, poll));
+  // The question and every item are sealed, each on its own.
+  const sent = await withSealed(id, async (sealWith) =>
+    api.createPoll(id, {
+      ...poll,
+      question: await sealWith({ t: poll.question }),
+      items: await Promise.all(poll.items.map((t) => sealWith({ t }))),
+    }),
+  );
+  receive(sent);
+}
+
+/** Adds an item to a shared list, sealed. */
+export async function addListItem(chat: number, pollId: number, text: string) {
+  await pollAction(() => withSealed(chat, async (sealWith) => api.addItem(pollId, await sealWith({ t: text }))));
 }
 
 /** Runs a poll change and shows the updated message. */
@@ -549,7 +611,7 @@ export async function loadScheduled(id: number) {
 
 /** Schedules a message. Throws so the composer keeps the text on failure. */
 export async function scheduleMessage(id: number, body: string, sendAt: number, replyTo?: number) {
-  const list = await api.schedule(id, body, sendAt, replyTo);
+  const list = await withSealed(id, async (sealWith) => api.schedule(id, await sealWith({ t: body }), sendAt, replyTo));
   setState((s) => ({ scheduled: { ...s.scheduled, [id]: list } }));
 }
 
@@ -766,43 +828,50 @@ export async function openMessage(conversationId: number, messageId: number) {
   setState({ focusMessage: messageId });
 }
 
+/** Who a group message mentions: the server cannot read the text, so the device says. */
+function mentionsIn(id: number, body: string): string[] {
+  const convo = getState().convos[id];
+  if (!convo || convo.kind !== "group" || !body.includes("@")) return [];
+  return ["everyone", ...convo.members.map((m) => m.username)].filter((name) =>
+    new RegExp(`(^|[^\\w])@${name}(?![\\w])`, "i").test(body),
+  );
+}
+
+/**
+ * Sends a message, sealed on this device. It waits in the outbox until the
+ * server confirms it (shown in the chat meanwhile), so a dropped connection
+ * does not lose it; files go with their keys, sealed in the message.
+ */
 export function sendMessage(id: number, body: string, replyTo?: number, attachments: number[] = []) {
   play("send");
   buzz("send");
-  if (!attachments.length) {
-    // Text waits in the outbox until the server confirms it, so it is not
-    // lost to a dropped connection; it shows in the chat meanwhile.
-    const item: OutboxItem = {
-      key: newKey(),
-      conversation_id: id,
-      body,
-      reply_to: replyTo ?? null,
-      created: Date.now(),
-    };
-    setState((s) => ({ outbox: [...s.outbox, item] }));
-    tried.set(item.key, Date.now());
-    const sent = socket?.send({
-      type: "send",
-      conversation_id: id,
-      body,
-      reply_to: replyTo ?? null,
-      attachments,
-      client_key: item.key,
-    });
-    if (!sent) void flushOutbox();
-    return;
-  }
-  if (socket?.send({ type: "send", conversation_id: id, body, reply_to: replyTo ?? null, attachments })) return;
-  // Socket is reconnecting: send over HTTP so the message still goes out.
-  api
-    .send(id, body, replyTo, attachments)
-    .then(receive)
-    .catch((e) => toast(errorText(e)));
+  const item: OutboxItem = {
+    key: newKey(),
+    conversation_id: id,
+    body,
+    reply_to: replyTo ?? null,
+    created: Date.now(),
+    attachments,
+    files: sealedFiles(attachments),
+    mentions: mentionsIn(id, body),
+  };
+  setState((s) => ({ outbox: [...s.outbox, item] }));
+  void flushOutbox();
 }
 
 export async function editMessage(id: number, body: string) {
+  // The files stay: their keys go into the new sealed text too.
+  const message = Object.values(getState().chats)
+    .flatMap((c) => c.messages)
+    .find((m) => m.id === id);
+  if (!message) return;
   try {
-    applyUpdate(await api.edit(id, body));
+    const updated = await withSealed(message.conversation_id, async (sealWith) => {
+      const files = sealedFiles(message.attachments.map((a) => a.id));
+      const sealed = await sealWith({ t: body, ...(files.length ? { a: files } : {}) });
+      return api.edit(id, sealed, mentionsIn(message.conversation_id, body));
+    });
+    applyUpdate(updated);
   } catch (e) {
     toast(errorText(e));
   }
@@ -933,7 +1002,8 @@ export function dismissInvite() {
 
 /** Changes the password; other devices get signed out. Throws so the form can show the error. */
 export async function changePassword(current: string, next: string) {
-  await api.changePassword(current, next);
+  // The private key is locked again with the new password, on this device.
+  await account.changePassword(current, next);
   toast("Password changed. Your other devices were signed out.");
 }
 
@@ -949,7 +1019,9 @@ export async function signOutOthers() {
 /** Downloads everything you can see as a JSON file. */
 export async function downloadMyData() {
   try {
-    const blob = await fetchBlob("/api/me/export");
+    // Messages come sealed; they are opened here so the file is readable.
+    const data = await openAll(JSON.parse(await (await fetchBlob("/api/me/export")).text()));
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = `kept-export-${me() ?? "me"}.json`;
@@ -962,7 +1034,7 @@ export async function downloadMyData() {
 
 /** Deletes the account for good. Throws so the form can show a wrong password. */
 export async function deleteAccount(password: string) {
-  await api.deleteAccount(password);
+  await api.deleteAccount(await account.passwordSecret(password));
   signOut(false);
   toast("Your account and everything in it was deleted.");
 }
@@ -1065,4 +1137,31 @@ export async function copy(text: string, what: string) {
   } catch {
     toast(`Could not copy. Select the ${what.toLowerCase()} and copy it manually.`);
   }
+}
+
+// ---------- search ----------
+
+/**
+ * Searches messages on this device: messages are sealed end to end, so the
+ * server cannot. Covers the chats opened here and this device's offline copy.
+ * Every word typed must start a word in the message.
+ */
+export async function searchHere(query: string, limit = 30): Promise<Message[]> {
+  const terms = query
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  if (!terms.length) return [];
+  const s = getState();
+  const pool = new Map<number, Message>();
+  const snap = s.session ? await loadSnapshot(s.session.username) : null;
+  for (const list of Object.values(snap?.messages ?? {})) for (const m of list) pool.set(m.id, m);
+  for (const chat of Object.values(s.chats)) for (const m of chat.messages) pool.set(m.id, m);
+  const found: Message[] = [];
+  for (const m of pool.values()) {
+    if (m.deleted || !m.body || !s.convos[m.conversation_id]) continue;
+    const words = m.body.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    if (terms.every((t) => words.some((w) => w.startsWith(t)))) found.push(m);
+  }
+  return found.sort((a, b) => b.id - a.id).slice(0, limit);
 }

@@ -145,6 +145,7 @@ async fn send_fresh_request(
             },
             tag: "contacts".into(),
             url: "/?panel=contacts".into(),
+            ..Default::default()
         },
     );
     Ok(RequestResult {
@@ -180,6 +181,7 @@ async fn connect(state: &AppState, me: &User, other: &User) -> Result<RequestRes
             body: format!("You and {} are now contacts", me.username),
             tag: "contacts".into(),
             url: "/?panel=contacts".into(),
+            ..Default::default()
         },
     );
     Ok(RequestResult {

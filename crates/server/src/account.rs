@@ -40,17 +40,34 @@ pub(crate) async fn confirm_password(
 
 /// Changing the password also signs out every other device, in case someone
 /// else knew the old one.
+/// Accounts with keys also send the private key locked with the new password
+/// (`new_box`: salt and box).
 pub async fn change_password(
     state: &AppState,
     auth: &AuthUser,
     current: &str,
     new: &str,
+    new_box: Option<(&str, &str)>,
 ) -> Result<(), AppError> {
     check_new_password(new)?;
     confirm_password(state, &auth.user, current).await?;
+    let (kdf, ..) = state.db.account_keys(auth.user.id).await?;
     let new = new.to_owned();
     let hash = tokio::task::spawn_blocking(move || hash_password(&new)).await??;
-    state.db.set_password(auth.user.id, &hash).await?;
+    match (kdf.as_str(), new_box) {
+        ("legacy", _) => state.db.set_password(auth.user.id, &hash).await?,
+        (_, Some((salt, key_box))) => {
+            state
+                .db
+                .set_password_and_box(auth.user.id, &hash, salt, key_box)
+                .await?
+        }
+        _ => {
+            return Err(AppError::BadRequest(
+                "update Kept to change this password".into(),
+            ));
+        }
+    }
     sign_out_others(state, auth).await?;
     Ok(())
 }

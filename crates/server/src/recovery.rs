@@ -1,5 +1,10 @@
 //! Recovery codes: one-time codes, shown once, that let someone who forgot
 //! their password set a new one. Nothing personal (email, phone) is needed.
+//!
+//! Accounts with end-to-end keys make their codes on the device: the server
+//! gets, per code, a verifier derived from it and the private key locked with
+//! it, so recovering keeps every message readable. Older accounts' codes are
+//! made here.
 
 use rand_core::{OsRng, RngCore};
 
@@ -27,7 +32,7 @@ fn new_code() -> String {
 }
 
 /// Codes are compared without case, spaces or dashes.
-fn hash_code(code: &str) -> String {
+pub(crate) fn hash_code(code: &str) -> String {
     let plain: String = code
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -44,26 +49,83 @@ pub async fn issue(state: &AppState, user_id: i64) -> Result<Vec<String>, AppErr
     Ok(codes)
 }
 
-/// New codes from Profile; asks for the password first.
+/// New codes from Profile; asks for the password first. Accounts with keys
+/// bring codes made on the device (`made`), and nothing is returned.
 pub async fn regenerate(
     state: &AppState,
     auth: &AuthUser,
     password: &str,
+    made: &[proto::RecoveryKey],
 ) -> Result<Vec<String>, AppError> {
     crate::account::confirm_password(state, &auth.user, password).await?;
-    issue(state, auth.user.id).await
+    let (kdf, ..) = state.db.account_keys(auth.user.id).await?;
+    if kdf == "legacy" {
+        return issue(state, auth.user.id).await;
+    }
+    if made.is_empty() || made.len() > 20 {
+        return Err(AppError::BadRequest(
+            "make the codes on this device (update Kept)".into(),
+        ));
+    }
+    let rows: Vec<(String, String)> = made
+        .iter()
+        .map(|r| (hash_code(&r.verifier), r.key_box.clone()))
+        .collect();
+    state.db.set_recovery_keys(auth.user.id, &rows).await?;
+    Ok(Vec::new())
+}
+
+fn recover_key(username: &str) -> String {
+    format!("recover:{}", username.to_lowercase())
+}
+
+/// Step one for accounts with keys: the private key locked with this code,
+/// so the device can open it. The code is not used up yet.
+pub async fn locked_key(
+    state: &AppState,
+    username: &str,
+    code: &str,
+) -> Result<proto::RecoverKey, AppError> {
+    let key = recover_key(username);
+    if state
+        .limiter
+        .is_limited(&key, RECOVER_FAILURES, LOGIN_WINDOW)
+    {
+        return Err(AppError::TooManyRequests);
+    }
+    let found = match state.db.user_by_name(username).await? {
+        Some(user) => state.db.recovery_box(user.id, &hash_code(code)).await?,
+        None => None,
+    };
+    let Some(key_box) = found else {
+        state.limiter.record(&key);
+        return Err(AppError::Forbidden(
+            "that username and code do not match".into(),
+        ));
+    };
+    Ok(proto::RecoverKey {
+        key_box,
+        salt: None,
+    })
 }
 
 /// Uses a code to set a new password. Every device is signed out, since
 /// whoever had the old password may still be signed in somewhere.
+/// The private key locked again with the new password (accounts with keys).
+pub struct NewBox<'a> {
+    pub salt: &'a str,
+    pub key_box: &'a str,
+}
+
 pub async fn recover(
     state: &AppState,
     username: &str,
     code: &str,
     new_password: &str,
+    new_box: Option<NewBox<'_>>,
 ) -> Result<User, AppError> {
     check_new_password(new_password)?;
-    let key = format!("recover:{}", username.to_lowercase());
+    let key = recover_key(username);
     if state
         .limiter
         .is_limited(&key, RECOVER_FAILURES, LOGIN_WINDOW)
@@ -89,9 +151,22 @@ pub async fn recover(
     if state.db.is_suspended(user.id).await? {
         return Err(AppError::Forbidden("this account is suspended".into()));
     }
+    let (kdf, ..) = state.db.account_keys(user.id).await?;
     let new = new_password.to_owned();
     let hash = tokio::task::spawn_blocking(move || hash_password(&new)).await??;
-    state.db.set_password(user.id, &hash).await?;
+    if kdf == "legacy" {
+        state.db.set_password(user.id, &hash).await?;
+    } else {
+        let Some(new_box) = new_box else {
+            return Err(AppError::BadRequest(
+                "update Kept to recover this account".into(),
+            ));
+        };
+        state
+            .db
+            .set_password_and_box(user.id, &hash, new_box.salt, new_box.key_box)
+            .await?;
+    }
     state.db.delete_all_sessions(user.id).await?;
     state.hub.sign_out(user.id, None);
     tracing::info!(username = %user.username, "recovered with a code");

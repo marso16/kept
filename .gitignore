@@ -15,3 +15,7 @@ mobile/android/app/src/main/assets/public/
 mobile/android/app/src/main/assets/capacitor.config.json
 mobile/android/capacitor-cordova-android-plugins/
 mobile/android/app/google-services.json
+
+# Browser test output
+frontend/e2e/test-results/
+frontend/e2e/playwright-report/

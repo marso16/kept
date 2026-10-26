@@ -59,7 +59,19 @@ pub async fn create(state: &AppState, me: &User, req: &ReportRequest) -> Result<
                     "you cannot report your own message".into(),
                 ));
             }
-            let message = state.db.message(id).await?.ok_or_else(not_found)?;
+            let mut message = state.db.message(id).await?.ok_or_else(not_found)?;
+            // Sealed: what the moderators see is the text as the reporter's
+            // device opened it (said so in the moderators' view).
+            if message.body.starts_with(proto::SEALED_PREFIX) {
+                let quoted: String = req
+                    .quoted
+                    .as_deref()
+                    .unwrap_or("")
+                    .chars()
+                    .take(proto::MAX_BODY_CHARS)
+                    .collect();
+                message.body = format!("As the reporter's device opened it: {quoted}");
+            }
             let sender = state
                 .db
                 .user_by_name(&message.from)
@@ -113,6 +125,7 @@ async fn notify_moderators(state: &AppState, reported: &str, reason: &str) {
             body: format!("{reported} was reported for {reason}"),
             tag: "reports".into(),
             url: "/?panel=reports".into(),
+            ..Default::default()
         },
     );
 }

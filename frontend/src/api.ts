@@ -1,4 +1,5 @@
 import type {
+  AccountKeys,
   Attachment,
   AuthResponse,
   Boundaries,
@@ -19,7 +20,7 @@ import type {
   ScheduledMessage,
   Voice,
 } from "./types";
-import type { Place } from "./location";
+import { openAll } from "./keys";
 import { serverUrl } from "./platform";
 
 export class ApiError extends Error {
@@ -65,7 +66,9 @@ async function request<T>(method: string, path: string, body?: unknown, as = tok
     }
     throw new ApiError(res.status, message);
   }
-  return (res.status === 204 || res.status === 202 ? undefined : await res.json()) as T;
+  if (res.status === 204 || res.status === 202) return undefined as T;
+  // Everything sealed in the answer is opened here, once, for the whole app.
+  return (await openAll(await res.json())) as T;
 }
 
 const enc = encodeURIComponent;
@@ -82,22 +85,23 @@ export async function fetchBlob(path: string): Promise<Blob> {
 }
 
 /** Uploads one file to a conversation, reporting progress from 0 to 1. */
+/**
+ * Uploads a file already sealed on this device (end to end): the server
+ * stores it unread; its name and type travel in the message that sends it.
+ */
 export function uploadFile(
   conversationId: number,
-  file: File,
+  sealed: Blob,
   onProgress: (fraction: number) => void,
   voice?: Voice,
-  /** Videos: "standard" or "hd" asks the server for a smaller copy. */
-  quality?: "standard" | "hd",
 ) {
   const xhr = new XMLHttpRequest();
-  let query = `name=${enc(file.name)}`;
+  let query = "encrypted=true";
   if (voice) query += `&voice_ms=${voice.duration_ms}&waveform=${voice.waveform.join(",")}`;
-  if (quality) query += `&quality=${quality}`;
   const promise = new Promise<Attachment>((resolve, reject) => {
     xhr.open("POST", serverUrl(`/api/conversations/${conversationId}/attachments?${query}`));
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       let body: { error?: string } & Partial<Attachment> = {};
@@ -112,7 +116,7 @@ export function uploadFile(
     };
     xhr.onerror = () => reject(new ApiError(0, "Upload failed. Check your connection."));
     xhr.onabort = () => reject(new ApiError(0, "Upload cancelled."));
-    xhr.send(file);
+    xhr.send(sealed);
   });
   return { promise, abort: () => xhr.abort() };
 }
@@ -153,27 +157,49 @@ export const api = {
   setGroupAvatar: (id: number, file: File) => putImage<Conversation>(`/api/conversations/${id}/avatar`, file),
   removeGroupAvatar: (id: number) => request<Conversation>("DELETE", `/api/conversations/${id}/avatar`),
 
-  register: (username: string, password: string) =>
-    request<AuthResponse>("POST", "/api/register", { username, password }),
+  register: (username: string, password: string, keys: AccountKeys) =>
+    request<AuthResponse>("POST", "/api/register", { username, password, keys }),
+  prelogin: (username: string) =>
+    request<{ kdf: "legacy" | "v1"; salt: string }>("GET", `/api/prelogin/${enc(username)}`),
+  myKey: () =>
+    request<{ kdf: "legacy" | "v1"; salt: string | null; public_key: string | null; key_box: string | null }>(
+      "GET",
+      "/api/me/key",
+    ),
+  /** `as`: the session just made (signing in sets the token only after this). */
+  setupKeys: (password: string, new_password: string, keys: AccountKeys, as?: string) =>
+    request<void>("POST", "/api/me/key", { password, new_password, keys }, as),
+  recoverKey: (username: string, code: string) =>
+    request<{ key_box: string }>("POST", "/api/recover/key", { username, code }),
+  conversationKeys: (id: number) =>
+    request<{ current: number | null; newest: number; keys: { epoch: number; wrapped: string }[] }>(
+      "GET",
+      `/api/conversations/${id}/keys`,
+    ),
+  addConversationKey: (id: number, epoch: number, keys: { username: string; wrapped: string }[]) =>
+    request<void>("POST", `/api/conversations/${id}/keys`, { epoch, keys }),
+  memberKeys: (id: number) =>
+    request<{ username: string; public_key: string | null }[]>("GET", `/api/conversations/${id}/member-keys`),
   login: (username: string, password: string) => request<AuthResponse>("POST", "/api/login", { username, password }),
   devices: () => request<Device[]>("GET", "/api/me/devices"),
   signOutDevice: (id: string) => request<void>("DELETE", `/api/me/devices/${enc(id)}`),
-  linkStart: () => request<LinkStart>("POST", "/api/link/start"),
+  linkStart: (public_key: string) => request<LinkStart>("POST", "/api/link/start", { public_key }),
   /** Undefined while the phone has not approved yet; the session once it has. */
   linkPoll: (code: string, secret: string) =>
     request<AuthResponse | undefined>("POST", "/api/link/poll", { code, secret }, null),
-  linkPeek: (code: string) => request<{ device: string }>("GET", `/api/link/${enc(code)}`),
-  linkApprove: (code: string) => request<void>("POST", `/api/link/${enc(code)}/approve`),
+  linkPeek: (code: string) => request<{ device: string; public_key: string | null }>("GET", `/api/link/${enc(code)}`),
+  linkApprove: (code: string, key_box: string) => request<void>("POST", `/api/link/${enc(code)}/approve`, { key_box }),
   linkDecline: (code: string) => request<void>("POST", `/api/link/${enc(code)}/decline`),
-  shareLocation: (id: number, place: Place, liveMinutes?: number) =>
-    request<Message>("POST", `/api/conversations/${id}/location`, { ...place, live_minutes: liveMinutes ?? null }),
-  moveLocation: (messageId: number, place: Place) =>
-    request<Message>("PUT", `/api/message/${messageId}/location`, place),
+  shareLocation: (id: number, body: string, liveMinutes?: number) =>
+    request<Message>("POST", `/api/conversations/${id}/location`, { body, live_minutes: liveMinutes ?? null }),
+  moveLocation: (messageId: number, body: string) =>
+    request<Message>("PUT", `/api/message/${messageId}/location`, { body }),
   stopLocation: (messageId: number) => request<Message>("DELETE", `/api/message/${messageId}/location`),
-  recover: (username: string, code: string, new_password: string) =>
-    request<AuthResponse>("POST", "/api/recover", { username, code, new_password }),
+  recover: (username: string, code: string, new_password: string, salt?: string, key_box?: string) =>
+    request<AuthResponse>("POST", "/api/recover", { username, code, new_password, salt, key_box }),
   recoveryStatus: () => request<{ left: number }>("GET", "/api/me/recovery-codes"),
-  newRecoveryCodes: (password: string) => request<{ codes: string[] }>("POST", "/api/me/recovery-codes", { password }),
+  newRecoveryCodes: (password: string, codes: { verifier: string; key_box: string }[] = []) =>
+    request<{ codes: string[] }>("POST", "/api/me/recovery-codes", { password, codes }),
   /** Signs out the given session (the current one may already be cleared). */
   logoutAs: (session: string) => request<void>("POST", "/api/logout", undefined, session),
 
@@ -191,15 +217,21 @@ export const api = {
   iceServers: () => request<{ ice_servers: IceServer[] }>("GET", "/api/calls/ice"),
   fileLink: (id: number, thumb: boolean) =>
     request<{ url: string }>("GET", `/api/attachments/${id}/link?thumb=${thumb}`),
-  report: (req: { message_id?: number; username?: string; reason: string; note: string; block: boolean }) =>
-    request<void>("POST", "/api/reports", req),
+  report: (req: {
+    message_id?: number;
+    username?: string;
+    reason: string;
+    note: string;
+    block: boolean;
+    quoted?: string;
+  }) => request<void>("POST", "/api/reports", req),
   reports: (status: "open" | "dismissed" | "actioned" | "all") =>
     request<ReportView[]>("GET", `/api/admin/reports?status=${status}`),
   resolveReport: (id: number, action: "dismiss" | "delete_message" | "suspend") =>
     request<void>("POST", `/api/admin/reports/${id}/resolve`, { action }),
   unsuspend: (username: string) => request<void>("POST", `/api/admin/users/${enc(username)}/unsuspend`),
-  changePassword: (current_password: string, new_password: string) =>
-    request<void>("POST", "/api/me/password", { current_password, new_password }),
+  changePassword: (current_password: string, new_password: string, salt?: string, key_box?: string) =>
+    request<void>("POST", "/api/me/password", { current_password, new_password, salt, key_box }),
   sessions: () => request<{ others: number }>("GET", "/api/me/sessions"),
   signOutOthers: () => request<{ others: number }>("POST", "/api/me/sessions/sign-out-others"),
   deleteAccount: (password: string) => request<void>("DELETE", "/api/me", { password }),
@@ -235,12 +267,20 @@ export const api = {
     request<void>("DELETE", `/api/conversations/${id}/members/${enc(username)}`),
   history: (id: number, before?: number, limit = 50) =>
     request<Message[]>("GET", `/api/conversations/${id}/messages?limit=${limit}${before ? `&before=${before}` : ""}`),
-  send: (id: number, body: string, replyTo?: number, attachments: number[] = [], clientKey?: string) =>
+  send: (
+    id: number,
+    body: string,
+    replyTo?: number,
+    attachments: number[] = [],
+    clientKey?: string,
+    mentions: string[] = [],
+  ) =>
     request<Message>("POST", `/api/conversations/${id}/messages`, {
       body,
       reply_to: replyTo ?? null,
       attachments,
       client_key: clientKey ?? null,
+      mentions,
     }),
   markRead: (id: number, upTo: number) => request<void>("POST", `/api/conversations/${id}/read`, { up_to: upTo }),
   react: (id: number, emoji: string) => request<Message>("PUT", `/api/message/${id}/reaction`, { emoji }),
@@ -279,7 +319,8 @@ export const api = {
     request<ScheduledMessage[]>("PUT", `/api/scheduled/${id}`, { send_at: sendAt }),
   cancelScheduled: (id: number) => request<void>("DELETE", `/api/scheduled/${id}`),
   sendScheduledNow: (id: number) => request<void>("POST", `/api/scheduled/${id}/send`),
-  edit: (id: number, body: string) => request<Message>("PATCH", `/api/message/${id}`, { body }),
+  edit: (id: number, body: string, mentions: string[] = []) =>
+    request<Message>("PATCH", `/api/message/${id}`, { body, mentions }),
   deleteMessage: (id: number) => request<Message>("DELETE", `/api/message/${id}`),
   setPresence: (show: boolean) => request<void>("PUT", "/api/me/presence", { show }),
   setReceipts: (show: boolean) => request<void>("PUT", "/api/me/receipts", { show }),

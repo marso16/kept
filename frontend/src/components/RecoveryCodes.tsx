@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { newRecoveryCodes } from "../account";
 import { copy, errorText } from "../actions";
 import { api } from "../api";
 import { useBackClose } from "../back";
@@ -95,9 +96,10 @@ export function RecoverySection() {
     setBusy(true);
     setError("");
     try {
-      const res = await api.newRecoveryCodes(password);
-      setCodes(res.codes);
-      setLeft(res.codes.length);
+      // Made on this device: each code also unlocks a copy of your key.
+      const codes = await newRecoveryCodes(password);
+      setCodes(codes);
+      setLeft(codes.length);
       setOpen(false);
       setPassword("");
     } catch (err) {

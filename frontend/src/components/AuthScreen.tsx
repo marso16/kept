@@ -150,7 +150,7 @@ export function AuthScreen() {
                   className="input recovery-input"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  placeholder="xxxx-xxxx-xxxx"
+                  placeholder="xxxx-xxxx-xxxx-xxxx"
                   autoComplete="one-time-code"
                   autoCapitalize="none"
                   spellCheck={false}

@@ -44,9 +44,12 @@ async fn main() -> anyhow::Result<()> {
         Err(_) => rpassword::prompt_password("password: ")?,
     };
 
+    // The terminal client does not do end-to-end encryption, so the server
+    // no longer accepts its messages; it is kept for reading what it can.
     let creds = Credentials {
         username: args.user,
         password,
+        keys: None,
     };
     let action = if args.register { "register" } else { "login" };
     let api = Api::sign_in(&base, &creds, args.register)
@@ -165,7 +168,7 @@ async fn main() -> anyhow::Result<()> {
                         println!("no open conversation; use /chat <user> or /open <id>");
                         continue;
                     };
-                    let event = ClientEvent::Send { conversation_id, body: line, reply_to: None, attachments: Vec::new(), client_key: None };
+                    let event = ClientEvent::Send { conversation_id, body: line, reply_to: None, attachments: Vec::new(), client_key: None, mentions: Vec::new() };
                     ws_tx.send(tungstenite::Message::text(serde_json::to_string(&event)?)).await?;
                     continue;
                 }

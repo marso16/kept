@@ -47,3 +47,45 @@ jobs:
       - run: npx prettier --check src
       - run: npx tsc --noEmit -p .
       - run: npm run build
+
+  # The app in a real browser against a real server and database (frontend/e2e).
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kept
+          POSTGRES_PASSWORD: kept
+          POSTGRES_DB: kept_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://kept:kept@localhost:5432/kept_e2e
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      # The server serves the built web app.
+      - run: npm run build
+        working-directory: frontend
+      - run: cargo build -p server
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npx playwright test -c e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-report
+          path: frontend/e2e/playwright-report
+          retention-days: 7

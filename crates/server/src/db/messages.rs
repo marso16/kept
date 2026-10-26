@@ -12,7 +12,10 @@ pub(super) const MESSAGE_COLUMNS: &str = "
     (extract(epoch FROM m.edited_at) * 1000)::BIGINT AS edited_at,
     m.deleted_at IS NOT NULL AS deleted,
     q.id AS reply_id, qs.username AS reply_from,
-    CASE WHEN q.deleted_at IS NULL THEN left(q.body, 160) ELSE '' END AS reply_body,
+    CASE WHEN q.deleted_at IS NOT NULL THEN ''
+         -- Sealed text only opens whole; the device shortens it.
+         WHEN q.body LIKE 'kx1:%' THEN q.body
+         ELSE left(q.body, 160) END AS reply_body,
     q.deleted_at IS NOT NULL AS reply_deleted,
     (extract(epoch FROM m.fade_at) * 1000)::BIGINT AS fade_at,
     m.kept_at IS NOT NULL AS kept, ks.username AS kept_by,

@@ -173,6 +173,7 @@ pub async fn join(
                 body: format!("{} started a call. Join if you can.", me.username),
                 tag: format!("group-call-{conversation_id}"),
                 url: format!("/?c={conversation_id}"),
+                ..Default::default()
             },
         );
     }

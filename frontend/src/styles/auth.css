@@ -339,3 +339,27 @@
   gap: 12px;
   justify-items: start;
 }
+
+/* ---------- opening the keys on a device ---------- */
+.unlock {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px 18px;
+  background: var(--paper);
+}
+.unlock-card {
+  width: min(400px, 100%);
+  padding: 28px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--hard-shadow);
+}
+.unlock-card h1 {
+  margin: 18px 0 8px;
+  font: 800 26px/1.15 var(--sans);
+  letter-spacing: -0.02em;
+}
+.unlock-card .hint {
+  margin-bottom: 16px;
+}

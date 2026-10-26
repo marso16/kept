@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { EncryptionDialog } from "./EncryptionDialog";
 import type { OutboxItem } from "../offline";
 import { touchFirst } from "../hints";
 import { Hint } from "./Hint";
@@ -35,8 +36,7 @@ import {
 } from "../actions";
 import { setDraft as saveDraft } from "../drafts";
 import { joinGroupCall, useGroupCall } from "../groupcall";
-import { uploadFile } from "../api";
-import { humanSize } from "../files";
+import { humanSize, uploadSealed } from "../files";
 import { MAX_VOICE_MS, type Recorder, micError, startRecording, voiceTime } from "../voice";
 import { avatarColour, clock, dayLabel, lastSeen, lastSeenShort, startOfDay } from "../format";
 import {
@@ -174,6 +174,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
   const [shelf, setShelf] = useState(false);
   const [media, setMedia] = useState(false);
   const [colouring, setColouring] = useState(false);
+  const [encryption, setEncryption] = useState(false);
   const colour = chatColour(convo, me);
   const call = useCall();
   const gc = useGroupCall();
@@ -334,6 +335,16 @@ function ChatScreen({ convo }: { convo: Conversation }) {
             >
               Colour
             </button>
+            <button
+              className="btn btn-quiet btn-small"
+              onClick={() => {
+                setMenu(false);
+                setEncryption(true);
+              }}
+              title="End-to-end encryption and safety numbers"
+            >
+              Encryption
+            </button>
             {group && (
               <button
                 className="btn btn-quiet btn-small"
@@ -409,6 +420,7 @@ function ChatScreen({ convo }: { convo: Conversation }) {
       {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} />}
       {shelf && <KeptDialog convo={convo} onClose={() => setShelf(false)} />}
       {media && <MediaDialog convo={convo} onClose={() => setMedia(false)} />}
+      {encryption && <EncryptionDialog convo={convo} onClose={() => setEncryption(false)} />}
       {colouring && <ColourDialog convo={convo} current={colour} onClose={() => setColouring(false)} />}
     </section>
   );
@@ -891,6 +903,8 @@ function Bubble({
             <span className="bubble-text is-deleted">Message deleted</span>
           ) : message.poll ? (
             <PollCard message={message} me={me} canWrite={canWrite} />
+          ) : message.unreadable ? (
+            <span className="bubble-text unreadable">This message cannot be opened on this device.</span>
           ) : message.location ? (
             <LocationCard message={message} mine={mine} />
           ) : (
@@ -1235,7 +1249,7 @@ function Composer({
         return;
       }
       setVoiceProgress(0);
-      const done = await uploadFile(convo.id, file, setVoiceProgress, voice).promise;
+      const done = await uploadSealed(convo.id, file, setVoiceProgress, voice).promise;
       sendMessage(convo.id, "", replyTo, [done.id]);
       if (replyTo) setDraft(null);
     } catch (e) {
@@ -1261,13 +1275,9 @@ function Composer({
         update(key, { error: `Larger than ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB` });
         return;
       }
-      const upload = uploadFile(
-        convo.id,
-        file,
-        (progress) => update(key, { progress }),
-        undefined,
-        kind === "video" && q !== "original" ? q : undefined,
-      );
+      // Sealed here first; the server cannot shrink a video it cannot read,
+      // so videos go as they are.
+      const upload = uploadSealed(convo.id, file, (progress) => update(key, { progress }));
       abortUpload = upload.abort;
       update(key, { file });
       upload.promise.then(
@@ -1312,11 +1322,11 @@ function Composer({
     }
   }
 
-  /** A new quality for photos and videos already attached: they are prepared again. */
+  /** A new quality for photos already attached: they are prepared again. */
   function changeQuality(q: Quality) {
     setQuality(q);
     for (const p of pending) {
-      if (p.kind === "other" || p.quality === q) continue;
+      if (p.kind !== "photo" || p.quality === q) continue;
       p.abort();
       startUpload(p.key, p.source, p.kind, q);
     }
@@ -1436,8 +1446,8 @@ function Composer({
           <MicIcon /> Sending voice message {Math.round(voiceProgress * 100)}%
         </p>
       )}
-      {pending.some((p) => p.kind !== "other") && (
-        <div className="quality-bar" role="radiogroup" aria-label="Photo and video size">
+      {pending.some((p) => p.kind === "photo") && (
+        <div className="quality-bar" role="radiogroup" aria-label="Photo size">
           {(
             [
               ["standard", "Standard"],

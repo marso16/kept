@@ -203,6 +203,7 @@ pub async fn run(api: &Api, chats: &mut Chats, command: &str, arg: &str) -> anyh
                 reply_to: None,
                 attachments: vec![file.id],
                 client_key: None,
+                mentions: Vec::new(),
             };
             let _: proto::Message = api
                 .post(&format!("/api/conversations/{id}/messages"), &request)

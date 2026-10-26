@@ -49,6 +49,8 @@ export interface State {
   viewing: Viewing | null;
   /** Recovery codes of a just-created account, until the person has saved them. */
   freshCodes: string[] | null;
+  /** Signed in, but this device does not have the account's keys yet (password needed). */
+  locked: boolean;
   /** A computer's sign-in code (from a /link/<code> link or typed), waiting for my yes. */
   linkCode: string | null;
   /** My text messages waiting to go out (offline, or not yet confirmed). */
@@ -113,6 +115,7 @@ export function initialState(): State {
     viewing: null,
     freshCodes: null,
     outbox: [],
+    locked: false,
     linkCode: link ? decodeURIComponent(link[1]) : null,
     pendingInvite: invite ? decodeURIComponent(invite[1]) : null,
   };

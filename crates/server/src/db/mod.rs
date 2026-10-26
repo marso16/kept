@@ -5,6 +5,7 @@ mod calm;
 mod consent;
 mod contacts;
 mod conversations;
+mod e2e;
 mod fade;
 mod locations;
 mod messages;
@@ -46,6 +47,79 @@ impl Db {
     pub fn from_pool(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// For /api/health: the database answers.
+    pub async fn ping(&self) -> bool {
+        sqlx::query("SELECT 1").execute(&self.pool).await.is_ok()
+    }
+}
+
+/// Before a deploy: checks that the database's migration history matches
+/// this build, without changing anything. Returns a short report, or an
+/// error saying why deploying now would fail or do harm.
+pub async fn check_migrations(url: &str) -> anyhow::Result<String> {
+    let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
+    let migrator = sqlx::migrate!();
+    let has_users: bool = sqlx::query_scalar("SELECT to_regclass('public.users') IS NOT NULL")
+        .fetch_one(&pool)
+        .await?;
+    let has_history: bool =
+        sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
+            .fetch_one(&pool)
+            .await?;
+    let applied: Vec<(i64, Vec<u8>, bool)> = if has_history {
+        sqlx::query_as("SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await?
+    } else {
+        Vec::new()
+    };
+    if applied.is_empty() {
+        if has_users {
+            anyhow::bail!(
+                "the database has Kept's tables but no migration history: it was emptied or \
+                 restored without it. Deploying would fail; do not deploy until this is fixed."
+            );
+        }
+        return Ok(format!(
+            "empty database: all {} migrations will run",
+            migrator.iter().count()
+        ));
+    }
+    for (version, checksum, success) in &applied {
+        let Some(m) = migrator.iter().find(|m| m.version == *version) else {
+            anyhow::bail!(
+                "migration {version} is in the database but not in this build (an older build?)"
+            );
+        };
+        if !success {
+            anyhow::bail!("migration {version} is marked as failed in the database");
+        }
+        if m.checksum.as_ref() != checksum.as_slice() {
+            anyhow::bail!(
+                "migration {version} was changed after it was applied ({})",
+                m.description
+            );
+        }
+    }
+    let pending: Vec<String> = migrator
+        .iter()
+        .filter(|m| !applied.iter().any(|(v, ..)| *v == m.version))
+        .map(|m| format!("{} {}", m.version, m.description))
+        .collect();
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&pool)
+        .await?;
+    Ok(format!(
+        "{} migrations applied, {} to run{}; {users} accounts",
+        applied.len(),
+        pending.len(),
+        if pending.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", pending.join(", "))
+        }
+    ))
 }
 
 pub use account::AccountFootprint;

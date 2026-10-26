@@ -24,6 +24,8 @@ pub struct UploadParams {
     waveform: Option<String>,
     /// Videos: "standard" or "hd" re-encodes smaller; absent sends the original.
     quality: Option<String>,
+    /// Encrypted on the device (end to end); required.
+    encrypted: Option<bool>,
 }
 
 /// The file is the raw request body; its name comes in `?name=` and its type
@@ -58,6 +60,7 @@ pub async fn upload(
             claimed_mime: mime,
             voice,
             quality,
+            encrypted: params.encrypted.unwrap_or(false),
         },
         body.to_vec(),
     )

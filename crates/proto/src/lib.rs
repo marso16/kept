@@ -2,10 +2,128 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_BODY_CHARS: usize = 4000;
 
+/// Sealed (end-to-end encrypted) text starts with this, then
+/// `<conversation id>:<key epoch>:<nonce>:<ciphertext>` (base64url).
+pub const SEALED_PREFIX: &str = "kx1:";
+/// Sealed text is longer than the words in it (and carries file keys).
+pub const MAX_SEALED_CHARS: usize = 64_000;
+
+/// Where sealed text belongs: (conversation id, key epoch), if it is sealed.
+pub fn sealed_target(text: &str) -> Option<(i64, i32)> {
+    let mut parts = text.strip_prefix(SEALED_PREFIX)?.splitn(4, ':');
+    let conversation = parts.next()?.parse().ok()?;
+    let epoch = parts.next()?.parse().ok()?;
+    let (nonce, data) = (parts.next()?, parts.next()?);
+    let b64 = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    (b64(nonce) && b64(data)).then_some((conversation, epoch))
+}
+
+/// An account's keys, as the device made them: the private key only ever
+/// arrives locked (`key_box`), with the password and with each recovery code.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountKeys {
+    /// Salt for deriving keys from the password on the device (base64url).
+    pub salt: String,
+    pub public_key: String,
+    pub key_box: String,
+    #[serde(default)]
+    pub recovery: Vec<RecoveryKey>,
+}
+
+/// One recovery code as the server knows it: a verifier derived from the
+/// code (never the code itself) and the private key locked with the code.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryKey {
+    pub verifier: String,
+    pub key_box: String,
+}
+
+/// Before signing in: how this account's password is turned into keys.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Prelogin {
+    /// "legacy" (the password is sent as typed) or "v1".
+    pub kdf: String,
+    pub salt: String,
+}
+
+/// An older account getting its keys: proves the old password, sets the new
+/// derived secret and the keys.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeySetup {
+    pub password: String,
+    pub new_password: String,
+    pub keys: AccountKeys,
+}
+
+/// My locked private key, for a device that has a session but not the key.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MyKey {
+    pub kdf: String,
+    pub salt: Option<String>,
+    pub public_key: Option<String>,
+    pub key_box: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicKey {
+    pub username: String,
+    pub public_key: Option<String>,
+}
+
+/// A chat's keys as I can open them: one locked copy per epoch I was in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConversationKeys {
+    /// The epoch new messages must use; None: a new one must be made.
+    pub current: Option<i32>,
+    /// The newest epoch made so far (0: none); a new one is newest + 1.
+    pub newest: i32,
+    pub keys: Vec<EpochKey>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpochKey {
+    pub epoch: i32,
+    pub wrapped: String,
+}
+
+/// A new key epoch for a chat: the key locked for every current member.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewConversationKey {
+    pub epoch: i32,
+    pub keys: Vec<MemberKey>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemberKey {
+    pub username: String,
+    pub wrapped: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoverKeyRequest {
+    pub username: String,
+    /// The verifier derived from the code.
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoverKey {
+    pub key_box: String,
+    pub salt: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Credentials {
     pub username: String,
     pub password: String,
+    /// New accounts: the keys made on the device (`password` is then the
+    /// secret derived from the password, not the password).
+    #[serde(default)]
+    pub keys: Option<AccountKeys>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -15,6 +133,15 @@ pub struct AuthResponse {
     /// Only when an account is created: its recovery codes, shown once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recovery_codes: Vec<String>,
+    /// The private key, locked: with the password (sign-in and recovery) or
+    /// for the new device (signing in with the phone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_box: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salt: Option<String>,
+    /// An older account without keys yet: the device sets them up now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_keys: bool,
 }
 
 /// Back into an account with a recovery code and a new password.
@@ -23,6 +150,11 @@ pub struct Recover {
     pub username: String,
     pub code: String,
     pub new_password: String,
+    /// Accounts with keys: the private key locked with the new password.
+    #[serde(default)]
+    pub salt: Option<String>,
+    #[serde(default)]
+    pub key_box: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +166,9 @@ pub struct RecoveryStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewRecoveryCodes {
     pub password: String,
+    /// Accounts with keys make their codes on the device.
+    #[serde(default)]
+    pub codes: Vec<RecoveryKey>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,14 +242,10 @@ pub enum PollKind {
     List,
 }
 
-/// A place on the map. Coordinates are millionths of a degree.
+/// A place carried by a message. Where it is travels sealed in the message
+/// body; the server knows only whether it is live, and since when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Location {
-    pub lat_e6: i32,
-    pub lon_e6: i32,
-    /// How sure the device was, in metres.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accuracy_m: Option<i32>,
     /// Live sharing: Unix milliseconds when it stops. None: sent once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_until: Option<i64>,
@@ -122,24 +253,19 @@ pub struct Location {
     pub updated_at: i64,
 }
 
-/// Send a place to a chat; with `live_minutes` (15, 60 or 480) it keeps moving.
+/// Send a place to a chat (sealed in `body`); with `live_minutes` (15, 60
+/// or 480) it keeps moving.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShareLocation {
-    pub lat_e6: i32,
-    pub lon_e6: i32,
-    #[serde(default)]
-    pub accuracy_m: Option<i32>,
+    pub body: String,
     #[serde(default)]
     pub live_minutes: Option<u32>,
 }
 
-/// A new position for a live location.
+/// A new position for a live location, sealed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoveLocation {
-    pub lat_e6: i32,
-    pub lon_e6: i32,
-    #[serde(default)]
-    pub accuracy_m: Option<i32>,
+    pub body: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,11 +556,16 @@ pub struct SendRequest {
     /// Makes sending again safe: a second send with the same key is not stored twice.
     #[serde(default)]
     pub client_key: Option<String>,
+    /// Who a sealed group message mentions (the server cannot read it).
+    #[serde(default)]
+    pub mentions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EditRequest {
     pub body: String,
+    #[serde(default)]
+    pub mentions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -684,6 +815,11 @@ pub struct RemovePush {
 pub struct ChangePassword {
     pub current_password: String,
     pub new_password: String,
+    /// Accounts with keys: the private key locked with the new password.
+    #[serde(default)]
+    pub salt: Option<String>,
+    #[serde(default)]
+    pub key_box: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -715,6 +851,8 @@ pub struct Device {
 /// code to type. `secret` stays on the computer; it collects the session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinkStart {
+    /// Derived from the computer's one-time public key, so the phone can tell
+    /// it is giving its key to that computer.
     pub code: String,
     pub secret: String,
     /// Seconds until the code stops working.
@@ -731,6 +869,23 @@ pub struct LinkPoll {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinkRequest {
     pub device: String,
+    /// The computer's one-time public key, to lock the private key for it.
+    #[serde(default)]
+    pub public_key: Option<String>,
+}
+
+/// The computer asks for a code, with its one-time public key.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LinkBegin {
+    #[serde(default)]
+    pub public_key: Option<String>,
+}
+
+/// The phone says yes, with its private key locked for that computer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LinkApprove {
+    #[serde(default)]
+    pub key_box: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -765,6 +920,10 @@ pub struct ReportRequest {
     pub reason: ReportReason,
     #[serde(default)]
     pub note: String,
+    /// The reported message's text, as the reporter's device opened it
+    /// (messages are sealed; moderators cannot open them).
+    #[serde(default)]
+    pub quoted: Option<String>,
     /// Also block the reported person.
     #[serde(default)]
     pub block: bool,
@@ -827,6 +986,9 @@ pub enum ClientEvent {
         /// Makes sending again safe: a second send with the same key is not stored twice.
         #[serde(default)]
         client_key: Option<String>,
+        /// Who a sealed group message mentions (the server cannot read it).
+        #[serde(default)]
+        mentions: Vec<String>,
     },
     /// Sent while composing; the server forwards it to the other members.
     Typing { conversation_id: i64 },

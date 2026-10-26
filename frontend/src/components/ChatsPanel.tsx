@@ -2,8 +2,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 import { EmptyState } from "./EmptyState";
 import { Hint } from "./Hint";
 import { touchFirst } from "../hints";
-import { errorText, openChat, openMessage } from "../actions";
-import { api } from "../api";
+import { errorText, openChat, openMessage, searchHere } from "../actions";
 import { listTime } from "../format";
 import { voiceTime } from "../voice";
 import { chatColour, convoTitle, otherMember, setState, useStore } from "../store";
@@ -34,7 +33,7 @@ export function ChatsPanel() {
     }
     let live = true;
     const timer = setTimeout(() => {
-      api.search(text).then(
+      searchHere(text).then(
         (found) => live && setHits(found),
         (e) => live && setSearchError(errorText(e)),
       );
@@ -158,7 +157,10 @@ export function ChatsPanel() {
           ) : hits === null ? (
             <p className="list-empty">Searching</p>
           ) : hits.length === 0 ? (
-            <p className="list-empty">No messages match. Try a shorter word.</p>
+            <p className="list-empty">
+              No messages on this device match. Messages are end-to-end encrypted, so search looks only through the
+              chats on this device.
+            </p>
           ) : (
             <ul className="list">
               {hits.map((m) => {

@@ -376,6 +376,7 @@ pub async fn start(
         .into(),
         tag: format!("call-{call_id}"),
         url: format!("/?c={conversation_id}"),
+        ..Default::default()
     };
     push::notify_web(
         state,
@@ -422,6 +423,7 @@ pub async fn start(
                     body: format!("Missed {}", call.kind()),
                     tag: format!("call-{call_id}"),
                     url: format!("/?c={}", call.conversation_id),
+                    ..Default::default()
                 },
             );
         }

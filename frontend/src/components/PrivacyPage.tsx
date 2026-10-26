@@ -39,7 +39,10 @@ export function PrivacyPage() {
           <div>
             <h2>What is stored, and why</h2>
             <ul>
-              <li>Your username and a scrambled form of your password (Argon2), never the password itself.</li>
+              <li>
+                Your username and a scrambled form (Argon2) of a secret your device derives from your password. The
+                password itself never leaves your device.
+              </li>
               <li>Your contacts, requests, blocks and the per-contact settings you choose.</li>
               <li>
                 Your profile picture, if you add one: a small square copy made from what you upload; the original is not
@@ -47,8 +50,13 @@ export function PrivacyPage() {
                 Group pictures are seen by the group.
               </li>
               <li>
-                Your messages, reactions and files, so they reach you on every device. Files sit in a private storage
-                bucket that only Kept can open, and every download link expires within minutes.
+                Your messages, files, voice messages, places and polls, end-to-end encrypted: locked on your device and
+                opened only on the devices of the people in the chat. The server stores them locked and cannot open
+                them. It does see who writes to whom and when, reactions, and the length of voice messages.
+              </li>
+              <li>
+                Your keys: a public key, and your private key locked with your password (and a copy with each recovery
+                code), so you can read your messages on a new device. Only your devices can unlock it.
               </li>
               <li>
                 Messages you schedule to send later wait on the server until their time, visible only to you, then go
@@ -60,8 +68,8 @@ export function PrivacyPage() {
                 of your recent chats, plus anything you wrote while offline. Signing out on that device removes it.
               </li>
               <li>
-                For a forgotten password: a scrambled copy of each of your recovery codes. Nobody, Kept included, can
-                turn them back into the codes.
+                For a forgotten password: a scrambled form of each of your recovery codes, which are made on your
+                device. Nobody, Kept included, can turn them back into the codes.
               </li>
               <li>
                 A nightly backup of the database, encrypted before it leaves the server and kept for about five weeks,
@@ -72,7 +80,9 @@ export function PrivacyPage() {
               <li>
                 For notifications: an address from your browser's push service (Google, Mozilla, Apple or Microsoft), or
                 in the Android app one from Google's Firebase. Every notification is encrypted for your device alone, so
-                Google and the others only see that something was sent, not who wrote or what was said.
+                Google and the others only see that something was sent, not who wrote or what was said. A message
+                notification carries the message still sealed: your browser opens it to show it; the Android app shows
+                only who wrote.
               </li>
             </ul>
           </div>
@@ -80,11 +90,20 @@ export function PrivacyPage() {
           <div>
             <h2>Who can read your messages</h2>
             <ul>
-              <li>The people in the chat. Nobody else in the app.</li>
-              <li>Moderators see a message only when someone in that chat reports it, and then only that message.</li>
               <li>
-                Honest limit: messages are encrypted on the way (HTTPS) but not end to end, so whoever runs this server
-                could technically read them. Use Kept with a server run by someone you trust.
+                The people in the chat, and nobody else: messages are end-to-end encrypted, so not even whoever runs
+                Kept's server can read them. Someone added to a group reads what is written after they join, not before.
+              </li>
+              <li>
+                Moderators see a message only when someone in that chat reports it, and then only that message, as the
+                reporter's device opened it.
+              </li>
+              <li>
+                To be sure nobody is in between, compare safety numbers with the other person (chat menu, Encryption).
+                Kept also warns you if someone's code changes.
+              </li>
+              <li>
+                Search runs on your device, through the chats on it, since the server cannot read what it would search.
               </li>
             </ul>
           </div>

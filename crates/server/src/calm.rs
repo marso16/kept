@@ -285,6 +285,7 @@ pub async fn send_summaries(state: &AppState) {
                 body,
                 tag: "quiet-summary".into(),
                 url: "/".into(),
+                ..Default::default()
             },
         );
     }

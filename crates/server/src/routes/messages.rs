@@ -102,14 +102,18 @@ pub async fn send(
     Path(id): Path<i64>,
     Json(req): Json<SendRequest>,
 ) -> Result<(StatusCode, Json<Message>), AppError> {
-    let message = chat::deliver_once(
+    let message = chat::deliver(
         &state,
         &auth.user,
         id,
-        &req.body,
-        req.reply_to,
-        &req.attachments,
-        req.client_key.as_deref(),
+        chat::Outgoing {
+            body: &req.body,
+            reply_to: req.reply_to,
+            attachments: &req.attachments,
+            client_key: req.client_key.as_deref(),
+            mentions: &req.mentions,
+            any_epoch: false,
+        },
     )
     .await?;
     Ok((StatusCode::CREATED, Json(message)))
@@ -131,7 +135,9 @@ pub async fn edit(
     Path(id): Path<i64>,
     Json(req): Json<EditRequest>,
 ) -> Result<Json<Message>, AppError> {
-    Ok(Json(chat::edit(&state, &auth.user, id, &req.body).await?))
+    Ok(Json(
+        chat::edit(&state, &auth.user, id, &req.body, &req.mentions).await?,
+    ))
 }
 
 pub async fn delete(

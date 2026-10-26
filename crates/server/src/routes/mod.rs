@@ -4,6 +4,7 @@ mod avatars;
 mod contacts;
 mod devices;
 mod invites;
+mod keys;
 mod me;
 mod messages;
 mod push;
@@ -30,6 +31,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/login", post(accounts::login))
         .route("/api/logout", post(accounts::logout))
         .route("/api/recover", post(accounts::recover))
+        .route("/api/recover/key", post(accounts::recover_key))
+        .route("/api/prelogin/{username}", get(accounts::prelogin))
+        .route(
+            "/api/me/key",
+            get(accounts::my_key).post(accounts::setup_keys),
+        )
+        .route(
+            "/api/conversations/{id}/keys",
+            get(keys::get).post(keys::add),
+        )
+        .route("/api/conversations/{id}/member-keys", get(keys::members))
         .route(
             "/api/me/recovery-codes",
             get(accounts::recovery_status).post(accounts::new_recovery_codes),
@@ -200,6 +212,7 @@ pub fn router(state: AppState) -> Router {
             post(reports::unsuspend),
         )
         .route("/api/ws-ticket", post(ws::ticket))
+        .route("/api/health", get(health))
         .route("/api/calls/ice", get(ws::ice_servers))
         .route("/api/calls/decline", post(ws::decline_from_phone))
         .route("/api/calls/ringing", post(ws::ringing_from_phone))
@@ -229,4 +242,15 @@ fn app_origins() -> CorsLayer {
         .allow_headers([AUTHORIZATION, CONTENT_TYPE])
         .expose_headers([CONTENT_TYPE, axum::http::header::CONTENT_LENGTH])
         .max_age(Duration::from_secs(3600))
+}
+
+/// For uptime checks: 200 when the server and its database answer.
+async fn health(
+    axum::extract::State(state): axum::extract::State<AppState>,
+) -> axum::http::StatusCode {
+    if state.db.ping().await {
+        axum::http::StatusCode::OK
+    } else {
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    }
 }

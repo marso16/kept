@@ -2,7 +2,9 @@
 //! `backups/`. The dump itself is made by `deploy/backup.sh` (pg_dump inside
 //! the Postgres container); these commands upload, list, fetch and prune.
 //!
-//! Kept: the 7 newest backups, plus the newest of each of the 4 weeks before them.
+//! Kept: the newest backup of each of the last 7 days that have one, plus
+//! the newest of each of the 4 weeks before them. Backups saved with
+//! `backup-keep` (under backups/saved/) are never pruned.
 //!
 //! Backups are encrypted (AES-256-GCM) before they leave the server, with a
 //! key in a file outside the project (BACKUP_KEY_FILE, default
@@ -137,10 +139,20 @@ fn to_prune(keys: &[String]) -> Vec<String> {
     let mut dated: Vec<(&String, NaiveDate)> =
         keys.iter().filter_map(|k| Some((k, date_of(k)?))).collect();
     dated.sort_by(|a, b| b.0.cmp(a.0));
+    let mut days = HashSet::new();
     let mut weeks = HashSet::new();
     let mut prune = Vec::new();
-    for (i, (key, date)) in dated.into_iter().enumerate() {
-        if i < DAILY {
+    for (key, date) in dated {
+        // Newest first: the first backup seen for a day is that day's newest.
+        if days.len() < DAILY {
+            if days.insert(date) {
+                continue;
+            }
+            prune.push(key.clone());
+            continue;
+        }
+        if days.contains(&date) {
+            prune.push(key.clone());
             continue;
         }
         let week = date.iso_week();
@@ -150,6 +162,27 @@ fn to_prune(keys: &[String]) -> Vec<String> {
         prune.push(key.clone());
     }
     prune
+}
+
+/// Copies backup `name` to backups/saved/ (encrypted), where pruning never
+/// removes it; for a backup worth keeping, such as one from before an incident.
+pub async fn keep(name: &str) -> anyhow::Result<()> {
+    let storage = storage()?;
+    let name = name.trim_start_matches(PREFIX);
+    let plain = open(load_key, storage.get(&format!("{PREFIX}{name}")).await?)?;
+    let base = name.trim_end_matches(".enc").trim_end_matches(".dump");
+    let key = format!("{PREFIX}saved/{base}.dump.enc");
+    storage
+        .put(
+            &key,
+            &seal(&load_key()?, &plain)?,
+            "application/octet-stream",
+        )
+        .await?;
+    println!(
+        "saved {key}; it is never pruned (delete it in the R2 dashboard when no longer needed)"
+    );
+    Ok(())
 }
 
 /// Uploads a dump made by `deploy/backup.sh`, then prunes old backups.
@@ -266,6 +299,29 @@ mod tests {
     fn encrypted_names_keep_their_date() {
         let k = format!("{PREFIX}kept-2026-10-26T0330Z.dump.enc");
         assert_eq!(date_of(&k), NaiveDate::from_ymd_opt(2026, 10, 26));
+    }
+
+    #[test]
+    fn several_backups_a_day_keep_the_newest_of_each_day() {
+        let keys: Vec<String> = [
+            "2026-10-20T0330Z",
+            "2026-10-21T0330Z",
+            "2026-10-21T1200Z",
+            "2026-10-21T1800Z",
+            "2026-10-22T0330Z",
+        ]
+        .iter()
+        .map(|t| format!("{PREFIX}kept-{t}.dump.enc"))
+        .collect();
+        let prune = to_prune(&keys);
+        assert_eq!(prune.len(), 2);
+        assert!(
+            prune
+                .iter()
+                .all(|k| k.contains("2026-10-21T") && !k.contains("1800Z"))
+        );
+        // Saved backups are never touched.
+        assert!(to_prune(&[format!("{PREFIX}saved/kept-2026-01-01T0000Z.dump.enc")]).is_empty());
     }
 
     #[test]

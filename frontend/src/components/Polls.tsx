@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { createPoll, errorText, pollAction } from "../actions";
+import { addListItem, createPoll, errorText, pollAction } from "../actions";
 import { api } from "../api";
 import { MAX_ITEM_CHARS, MAX_POLL_OPTIONS, MAX_QUESTION_CHARS, type Message, type Poll } from "../types";
 import { CloseIcon } from "./Icons";
@@ -101,7 +101,7 @@ function SharedList({
     const value = text.trim();
     if (!value) return;
     setText("");
-    void pollAction(() => api.addItem(poll.id, value));
+    void addListItem(message.conversation_id, poll.id, value);
   }
 
   return (

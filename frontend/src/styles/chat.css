@@ -2601,3 +2601,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+
+/* A sealed message this device has no key for. */
+.unreadable {
+  font-style: italic;
+  opacity: 0.7;
+}

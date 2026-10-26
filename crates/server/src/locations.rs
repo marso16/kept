@@ -22,35 +22,24 @@ const LIVE_CHOICES: [u32; 3] = [15, 60, 480];
 const MOVES: usize = 20;
 const MOVES_WINDOW: Duration = Duration::from_secs(60);
 
-fn place(
-    lat_e6: i32,
-    lon_e6: i32,
-    accuracy_m: Option<i32>,
-) -> Result<(i32, i32, Option<i32>), AppError> {
-    if !(-90_000_000..=90_000_000).contains(&lat_e6)
-        || !(-180_000_000..=180_000_000).contains(&lon_e6)
-    {
-        return Err(AppError::BadRequest("that place is not on the map".into()));
-    }
-    Ok((lat_e6, lon_e6, accuracy_m.map(|a| a.clamp(0, 100_000))))
-}
-
 pub async fn share(
     state: &AppState,
     me: &User,
     conversation_id: i64,
     req: &ShareLocation,
 ) -> Result<Message, AppError> {
-    let spot = place(req.lat_e6, req.lon_e6, req.accuracy_m)?;
     if req.live_minutes.is_some_and(|m| !LIVE_CHOICES.contains(&m)) {
         return Err(AppError::BadRequest(
             "live sharing lasts 15 minutes, an hour or 8 hours".into(),
         ));
     }
     let members = can_write(state, me, conversation_id).await?;
+    // Where it is travels sealed; the server never learns the place.
+    crate::e2e::check_sealed(state, conversation_id, &req.body, false).await?;
+    crate::chat::check_body(&req.body, false)?;
     let message = state
         .db
-        .insert_location_message(conversation_id, me, spot, req.live_minutes)
+        .insert_location_message(conversation_id, me, &req.body, req.live_minutes)
         .await?
         .ok_or_else(|| AppError::NotFound("no such conversation".into()))?;
     send_all(state, &members, &ServerEvent::Message(message.clone()));
@@ -80,14 +69,15 @@ pub async fn moved(
     message_id: i64,
     req: &MoveLocation,
 ) -> Result<Message, AppError> {
-    let spot = place(req.lat_e6, req.lon_e6, req.accuracy_m)?;
     let meta = mine(state, me, message_id).await?;
+    crate::e2e::check_sealed(state, meta.conversation_id, &req.body, false).await?;
+    crate::chat::check_body(&req.body, false)?;
     let key = format!("location:{message_id}");
     if state.limiter.is_limited(&key, MOVES, MOVES_WINDOW) {
         return Err(AppError::TooManyRequests);
     }
     state.limiter.record(&key);
-    if !state.db.move_location(message_id, spot).await? {
+    if !state.db.move_location(message_id, &req.body).await? {
         return Err(AppError::Forbidden("live sharing has ended".into()));
     }
     broadcast_update(state, &meta, message_id).await

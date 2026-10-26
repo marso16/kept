@@ -64,10 +64,7 @@ fn clean_mime(mime: Option<&str>) -> String {
 }
 
 /// A voice message must be audio, with a sensible length and waveform.
-fn check_voice(voice: &Voice, mime: &str) -> Result<(), AppError> {
-    if !mime.starts_with("audio/") {
-        return Err(AppError::BadRequest("a voice message must be audio".into()));
-    }
+fn check_voice(voice: &Voice) -> Result<(), AppError> {
     if !(1..=MAX_VOICE_MS).contains(&voice.duration_ms) {
         return Err(AppError::BadRequest(format!(
             "a voice message can be at most {} minutes",
@@ -87,6 +84,8 @@ pub struct UploadInfo<'a> {
     pub voice: Option<Voice>,
     /// Videos: re-encode smaller; None keeps the original.
     pub quality: Option<crate::video::Quality>,
+    /// Encrypted on the device (end to end): stored as it came, unread.
+    pub encrypted: bool,
 }
 
 pub async fn upload(
@@ -96,7 +95,8 @@ pub async fn upload(
     info: UploadInfo<'_>,
     bytes: Vec<u8>,
 ) -> Result<Attachment, AppError> {
-    let storage = storage(state)?;
+    // Fail early when file storage is off.
+    storage(state)?;
     if bytes.is_empty() {
         return Err(AppError::BadRequest("the file is empty".into()));
     }
@@ -113,11 +113,79 @@ pub async fn upload(
         return Err(AppError::TooManyRequests);
     }
     can_write(state, me, conversation_id).await?;
+    if !info.encrypted {
+        return Err(AppError::BadRequest(
+            "Kept now encrypts every file end to end. Update Kept (or reload the page) to send files."
+                .into(),
+        ));
+    }
+    if let Some(voice) = &info.voice {
+        check_voice(voice)?;
+    }
+    store_sealed(state, me, conversation_id, info.voice, bytes).await
+}
+
+/// An encrypted file: no name, type, size of picture or preview can be read
+/// from it, so it is stored as it came. Its name and type travel sealed in
+/// the message that sends it.
+async fn store_sealed(
+    state: &AppState,
+    me: &User,
+    conversation_id: i64,
+    voice: Option<Voice>,
+    bytes: Vec<u8>,
+) -> Result<Attachment, AppError> {
+    let storage = storage(state)?;
+    let key = format!("{conversation_id}/{}", new_token());
+    let mime = "application/octet-stream";
+    storage.put(&key, &bytes, mime).await?;
+    let saved = state
+        .db
+        .insert_attachment(&NewAttachment {
+            conversation_id,
+            uploader_id: me.id,
+            object_key: &key,
+            file_name: "encrypted",
+            mime,
+            size_bytes: bytes.len() as i64,
+            width: None,
+            height: None,
+            has_thumb: false,
+            voice: voice.as_ref(),
+        })
+        .await;
+    match saved {
+        Ok(attachment) => Ok(attachment),
+        Err(e) => {
+            delete_files(
+                state,
+                vec![FileKeys {
+                    object_key: key,
+                    has_thumb: false,
+                }],
+            );
+            Err(e.into())
+        }
+    }
+}
+
+/// Files from before end-to-end encryption, still read here: re-encoded,
+/// checked and given previews. Kept for the tests of that processing.
+#[allow(dead_code)]
+async fn store_readable(
+    state: &AppState,
+    me: &User,
+    conversation_id: i64,
+    info: UploadInfo<'_>,
+    bytes: Vec<u8>,
+) -> Result<Attachment, AppError> {
+    let storage = storage(state)?;
     let UploadInfo {
         name,
         claimed_mime,
         voice,
         quality,
+        ..
     } = info;
 
     // Standard or HD video: a smaller MP4 replaces the upload, when it is smaller.
@@ -155,7 +223,7 @@ pub async fn upload(
         None => clean_mime(claimed_mime),
     };
     if let Some(voice) = &voice {
-        check_voice(voice, &mime)?;
+        check_voice(voice)?;
     }
     storage.put(&key, &bytes, &mime).await?;
     if let Some(img) = &image {

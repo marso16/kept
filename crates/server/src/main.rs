@@ -19,8 +19,23 @@ async fn main() -> anyhow::Result<()> {
         // Database backups (see deploy/backup.sh and the Makefile).
         ["backup-upload", file] => return server::backup::upload(file).await,
         ["backup-key-new"] => return server::backup::new_key(),
+        // Once, after end-to-end encryption is on (see deploy notes).
+        ["purge-unsealed"] | ["purge-unsealed", "--yes"] => {
+            let url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+            return server::e2e::purge_unsealed(&url, args.len() == 2).await;
+        }
+        ["backup-keep", name] => return server::backup::keep(name).await,
         ["backup-list"] => return server::backup::list().await,
         ["backup-download", name, dest] => return server::backup::download(name, dest).await,
+        // Before a deploy: does the database's migration history match this build?
+        ["db-check"] => {
+            let url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+            println!(
+                "database check: {}",
+                server::db::check_migrations(&url).await?
+            );
+            return Ok(());
+        }
         // Checks that Google accepts FCM_SERVICE_ACCOUNT, without sending anything.
         ["fcm-check"] => {
             let fcm = server::fcm::Fcm::from_env()?.context("FCM_SERVICE_ACCOUNT is not set")?;

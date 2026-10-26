@@ -24,7 +24,8 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
     setError("");
     try {
       await api.report({
-        ...(message ? { message_id: message.id } : { username: target.username }),
+        // Messages are sealed: the moderators get the text as this device opened it.
+        ...(message ? { message_id: message.id, quoted: message.body } : { username: target.username }),
         reason,
         note,
         block,
@@ -77,7 +78,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
         </label>
         <p className="hint">
           {message
-            ? "The moderators see this message, your reason and your note. Nothing else from your chat is shared."
+            ? "The moderators see this message (its text goes from this device, since messages are end-to-end encrypted), your reason and your note. Nothing else from your chat is shared."
             : "The moderators see who you reported, your reason and your note. None of your messages are shared."}{" "}
           {target.username} is not told.
         </p>

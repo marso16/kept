@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { withSealed } from "../keys";
 import { errorText, toast } from "../actions";
 import { api } from "../api";
 import { useBackClose } from "../back";
@@ -95,9 +96,12 @@ export function LocationCard({ message, mine }: { message: Message; mine: boolea
   }, [live]);
   // My own live share keeps moving from this device (after a reload too).
   useEffect(() => {
-    if (mine && live && loc.live_until) startLive(message.id, loc.live_until);
-  }, [mine, live, message.id, loc.live_until]);
+    if (mine && live && loc.live_until) startLive(message.id, message.conversation_id, loc.live_until);
+  }, [mine, live, message.id, message.conversation_id, loc.live_until]);
 
+  if (loc.lat_e6 === undefined || loc.lon_e6 === undefined) {
+    return <p className="bubble-text unreadable">This place cannot be opened on this device.</p>;
+  }
   const lat = loc.lat_e6 / 1e6;
   const lon = loc.lon_e6 / 1e6;
   const ago = Math.round((Date.now() - loc.updated_at) / 60_000);
@@ -165,8 +169,15 @@ export function LocationDialog({ conversationId, onClose }: { conversationId: nu
     if (!place) return;
     setBusy(true);
     try {
-      const message = await api.shareLocation(conversationId, place, liveMinutes);
-      if (liveMinutes && message.location?.live_until) startLive(message.id, message.location.live_until);
+      const message = await withSealed(conversationId, async (sealWith) =>
+        api.shareLocation(
+          conversationId,
+          await sealWith({ t: "", l: { lat: place.lat_e6, lon: place.lon_e6, acc: place.accuracy_m ?? undefined } }),
+          liveMinutes,
+        ),
+      );
+      if (liveMinutes && message.location?.live_until)
+        startLive(message.id, conversationId, message.location.live_until);
       onClose();
     } catch (e) {
       setError(errorText(e));

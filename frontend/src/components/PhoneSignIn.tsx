@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { finishComputerSignIn, startComputerSignIn } from "../account";
 import { errorText, signInWith } from "../actions";
 import { ApiError, api } from "../api";
 import { publicUrl } from "../platform";
@@ -24,8 +25,9 @@ export function PhoneSignIn({ onCancel }: { onCancel: () => void }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     setLink(null);
     setStatus("waiting");
-    api.linkStart().then(
-      (start) => {
+    // A one-time key pair: the phone locks the account's key for it.
+    startComputerSignIn().then(
+      ({ start, once }) => {
         if (!live) return;
         setLink(start);
         const until = Date.now() + start.expires_in * 1000;
@@ -35,7 +37,7 @@ export function PhoneSignIn({ onCancel }: { onCancel: () => void }) {
           try {
             const res = await api.linkPoll(start.code, start.secret);
             if (!live) return;
-            if (res) return signInWith(res);
+            if (res) return signInWith(await finishComputerSignIn(res, once));
           } catch (e) {
             if (!live) return;
             // Gone: declined on the phone (or expired early).

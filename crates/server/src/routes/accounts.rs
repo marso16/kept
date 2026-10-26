@@ -1,8 +1,11 @@
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::header::USER_AGENT;
 use axum::http::{HeaderMap, StatusCode};
-use proto::{AuthResponse, Credentials, NewRecoveryCodes, Recover, RecoveryCodes, RecoveryStatus};
+use proto::{
+    AuthResponse, Credentials, KeySetup, MyKey, NewRecoveryCodes, Prelogin, Recover, RecoverKey,
+    RecoverKeyRequest, RecoveryCodes, RecoveryStatus,
+};
 
 use crate::AppState;
 use crate::auth::{
@@ -34,6 +37,9 @@ pub(super) fn device_label(headers: &HeaderMap) -> String {
     crate::devices::label(ua)
 }
 
+/// A new session for `user`, with what the device needs to open its keys:
+/// the private key locked with the password, or `needs_keys` for an account
+/// from before encryption.
 pub(super) async fn issue_session(
     state: &AppState,
     user: User,
@@ -45,10 +51,14 @@ pub(super) async fn issue_session(
         .db
         .create_session(user.id, &hash_token(&token), label)
         .await?;
+    let (kdf, salt, _, key_box) = state.db.account_keys(user.id).await?;
     Ok(Json(AuthResponse {
         token,
         username: user.username,
         recovery_codes,
+        needs_keys: kdf == "legacy" || key_box.is_none(),
+        key_box,
+        salt,
     }))
 }
 
@@ -58,6 +68,12 @@ pub async fn register(
     Json(creds): Json<Credentials>,
 ) -> Result<(StatusCode, Json<AuthResponse>), AppError> {
     validate_credentials(&creds)?;
+    let Some(keys) = creds.keys else {
+        return Err(AppError::BadRequest(
+            "Kept now encrypts every message end to end. Update Kept (or reload the page) to make an account.".into(),
+        ));
+    };
+    crate::e2e::check_keys(&keys)?;
     let password = creds.password;
     let hash = tokio::task::spawn_blocking(move || hash_password(&password)).await??;
     let user = state
@@ -70,11 +86,22 @@ pub async fn register(
         )
         .await?
         .ok_or_else(|| AppError::Conflict("username is taken".into()))?;
+    state
+        .db
+        .set_account_keys(
+            user.id,
+            &hash,
+            &keys.salt,
+            &keys.public_key,
+            &keys.key_box,
+            &crate::e2e::recovery_rows(&keys),
+        )
+        .await?;
     tracing::info!(username = %user.username, "registered");
-    let codes = crate::recovery::issue(&state, user.id).await?;
+    // The device made the recovery codes and shows them itself.
     Ok((
         StatusCode::CREATED,
-        issue_session(&state, user, &device_label(&headers), codes).await?,
+        issue_session(&state, user, &device_label(&headers), Vec::new()).await?,
     ))
 }
 
@@ -112,9 +139,51 @@ pub async fn recover(
     headers: HeaderMap,
     Json(req): Json<Recover>,
 ) -> Result<Json<AuthResponse>, AppError> {
+    let new_box = req
+        .salt
+        .as_deref()
+        .zip(req.key_box.as_deref())
+        .map(|(salt, key_box)| crate::recovery::NewBox { salt, key_box });
     let user =
-        crate::recovery::recover(&state, &req.username, &req.code, &req.new_password).await?;
+        crate::recovery::recover(&state, &req.username, &req.code, &req.new_password, new_box)
+            .await?;
     issue_session(&state, user, &device_label(&headers), Vec::new()).await
+}
+
+/// Recovering an account with keys, step one: the private key locked with the code.
+pub async fn recover_key(
+    State(state): State<AppState>,
+    Json(req): Json<RecoverKeyRequest>,
+) -> Result<Json<RecoverKey>, AppError> {
+    Ok(Json(
+        crate::recovery::locked_key(&state, &req.username, &req.code).await?,
+    ))
+}
+
+/// Before signing in: how the device turns the password into keys.
+pub async fn prelogin(
+    State(state): State<AppState>,
+    Path(username): Path<String>,
+) -> Result<Json<Prelogin>, AppError> {
+    Ok(Json(crate::e2e::prelogin(&state, &username).await?))
+}
+
+/// My locked private key, for a device with a session but not the key.
+pub async fn my_key(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<MyKey>, AppError> {
+    Ok(Json(crate::e2e::my_key(&state, &auth.user).await?))
+}
+
+/// An account from before encryption gets its keys.
+pub async fn setup_keys(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(req): Json<KeySetup>,
+) -> Result<StatusCode, AppError> {
+    crate::e2e::setup(&state, &auth, &req).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn recovery_status(
@@ -132,7 +201,7 @@ pub async fn new_recovery_codes(
     Json(req): Json<NewRecoveryCodes>,
 ) -> Result<Json<RecoveryCodes>, AppError> {
     Ok(Json(RecoveryCodes {
-        codes: crate::recovery::regenerate(&state, &auth, &req.password).await?,
+        codes: crate::recovery::regenerate(&state, &auth, &req.password, &req.codes).await?,
     }))
 }
 

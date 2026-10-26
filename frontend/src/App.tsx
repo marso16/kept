@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { start } from "./actions";
 import { AuthScreen } from "./components/AuthScreen";
+import { UnlockScreen } from "./components/UnlockScreen";
 import { InviteDialog } from "./components/InviteDialog";
 import { PrivacyPage } from "./components/PrivacyPage";
 import { Shell } from "./components/Shell";
@@ -16,6 +17,7 @@ export function App() {
 
 function Messenger() {
   const signedIn = useStore((s) => s.session !== null);
+  const locked = useStore((s) => s.locked);
   const invite = useStore((s) => s.pendingInvite);
 
   // A session saved from an earlier visit reconnects on load.
@@ -25,7 +27,7 @@ function Messenger() {
 
   return (
     <>
-      {signedIn ? <Shell /> : <AuthScreen />}
+      {signedIn ? locked ? <UnlockScreen /> : <Shell /> : <AuthScreen />}
       {signedIn && invite && <InviteDialog code={invite} />}
       <Toasts />
     </>
