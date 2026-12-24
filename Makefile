@@ -13,7 +13,7 @@ JAVA_HOME ?= /usr/lib/jvm/java-21-openjdk-arm64
 KEYSTORE_DIR ?= $(HOME)/.kept-android
 ANDROID_DIR := frontend/mobile/android
 
-.PHONY: help build web server run check test e2e db-check backup android clean
+.PHONY: help build web server run check test e2e db-check backup deploy android clean
 
 help:
 	@echo "make build     web app and server"
@@ -22,6 +22,7 @@ help:
 	@echo "make test      Go tests (TEST_DATABASE_URL: a Postgres where throwaway kept_test_* databases can be made)"
 	@echo "make e2e       browser tests (E2E_DATABASE_URL: a throwaway database, never kept)"
 	@echo "make db-check  does the database's migration history match this build?"
+	@echo "make deploy    build, check the database, restart the live server (systemd: kept)"
 	@echo "make backup    pg_dump the kept database (container pgdb), encrypt and upload it to R2"
 	@echo "make android   signed APK into downloads/ (raise versionCode/versionName first)"
 
@@ -58,6 +59,17 @@ backup: server
 	  dump=$$(mktemp --suffix=.dump); trap 'rm -f "$$dump"' EXIT; \
 	  docker exec pgdb pg_dump -U ubuntu -Fc kept > "$$dump"; \
 	  ./$(SERVER) backup-upload "$$dump"
+
+# The live site: nginx (HTTPS) -> 127.0.0.1:$PORT, run by systemd as "kept".
+deploy: build
+	./$(SERVER) db-check
+	sudo systemctl restart kept
+	@port=$$(sed -n 's/^PORT=//p' .env); \
+	  for i in $$(seq 20); do \
+	    if curl -sf -o /dev/null "http://127.0.0.1:$$port/api/health"; then echo "kept is up"; exit 0; fi; \
+	    sleep 1; \
+	  done; \
+	  echo "kept did not come back; see: journalctl -u kept -n 50"; exit 1
 
 android:
 	cd frontend && npm run build && npx cap sync android
