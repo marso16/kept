@@ -23,7 +23,7 @@ type Faded struct {
 func (d *DB) SetFade(ctx context.Context, conversationID int64, seconds *int32, setBy int64) error {
 	_, err := d.pool.Exec(ctx,
 		`UPDATE conversations
-		 SET fade_after_secs = $2, fade_set_by = CASE WHEN $2::INTEGER IS NULL THEN NULL ELSE $3 END
+		 SET fade_after_secs = $2, fade_set_by = CASE WHEN $2::INTEGER IS NULL THEN NULL ELSE $3::BIGINT END
 		 WHERE id = $1`, conversationID, seconds, setBy)
 	return err
 }

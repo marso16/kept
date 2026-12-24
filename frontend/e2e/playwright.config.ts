@@ -2,7 +2,7 @@
 //
 //   E2E_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/kept_e2e npx playwright test -c e2e
 //
-// The server is built first (cargo build -p server) and started here unless one
+// The Go server is built first (go build, into backend/bin) and started here unless one
 // is already answering on E2E_PORT. The database must be a throwaway one: it is
 // refused if it is Kept's real database ("kept").
 import { defineConfig, devices } from "@playwright/test";
@@ -32,7 +32,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "./target/debug/server",
+    command: "cd backend && go build -o bin/server ./cmd/server && cd .. && ./backend/bin/server",
     cwd: "../..",
     url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: !process.env.CI,
