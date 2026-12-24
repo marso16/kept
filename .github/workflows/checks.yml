@@ -56,7 +56,9 @@ jobs:
 
   # The app in a real browser against a real server and database (frontend/e2e).
   e2e:
-    runs-on: ubuntu-latest
+    # Playwright 1.52 installs Chromium's libraries by Ubuntu 24.04 package
+    # names; keep this job there until Playwright is upgraded.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17
