@@ -19,17 +19,23 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgres://kept:kept@localhost:5432/kept
-      CARGO_TERM_COLOR: always
+      # The tests make throwaway kept_test_* databases on this server.
+      TEST_DATABASE_URL: postgres://kept:kept@localhost:5432/kept
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        run: |
+          out=$(gofmt -l cmd internal migrations)
+          if [ -n "$out" ]; then echo "not gofmt'ed:"; echo "$out"; exit 1; fi
+      - run: go vet ./cmd/... ./internal/... ./migrations/...
+      - run: go test -count=1 ./...
 
   web:
     runs-on: ubuntu-latest
@@ -63,11 +69,13 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       E2E_DATABASE_URL: postgres://kept:kept@localhost:5432/kept_e2e
-      CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # The browser tests build and start the Go server themselves.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -78,7 +86,6 @@ jobs:
       # The server serves the built web app.
       - run: npm run build
         working-directory: frontend
-      - run: cargo build -p server
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - run: npx playwright test -c e2e
