@@ -1,9 +1,0 @@
-[workspace]
-resolver = "2"
-members = ["crates/proto", "crates/server", "crates/client"]
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false

@@ -1,7 +1,6 @@
 .env
 downloads/
 backend/bin/
-backend/rust-backup/target/
 target/
 app.log
 frontend/node_modules/
