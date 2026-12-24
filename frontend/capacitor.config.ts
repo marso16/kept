@@ -7,8 +7,8 @@ const config: CapacitorConfig = {
   appName: "Kept",
   webDir: "dist",
   android: {
-    // Next to the frontend, not inside it, so web tools never scan it.
-    path: "../mobile/android",
+    // The Android project; web tools only look at src/, so they never scan it.
+    path: "mobile/android",
   },
   plugins: {
     SystemBars: {

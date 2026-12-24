@@ -34,10 +34,10 @@ jobs:
       - name: Firebase settings
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: echo "$GOOGLE_SERVICES_JSON" | base64 -d > mobile/android/app/google-services.json
+        run: echo "$GOOGLE_SERVICES_JSON" | base64 -d > frontend/mobile/android/app/google-services.json
 
       - name: Build
-        working-directory: mobile/android
+        working-directory: frontend/mobile/android
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Sign
@@ -46,7 +46,7 @@ jobs:
           KEPT_KEYSTORE_PASSWORD: ${{ secrets.KEPT_KEYSTORE_PASSWORD }}
         run: |
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          out=mobile/android/app/build/outputs/apk/release
+          out=frontend/mobile/android/app/build/outputs/apk/release
           echo "$KEPT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kept.jks"
           "$tools/zipalign" -f -p 4 "$out/app-release-unsigned.apk" "$out/aligned.apk"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/kept.jks" --ks-key-alias kept \
@@ -54,7 +54,7 @@ jobs:
             --v4-signing-enabled false --out kept.apk "$out/aligned.apk"
           "$tools/apksigner" verify kept.apk
           rm "$RUNNER_TEMP/kept.jks"
-          name=$(sed -n 's/^ *versionName "\(.*\)".*/\1/p' mobile/android/app/build.gradle)
+          name=$(sed -n 's/^ *versionName "\(.*\)".*/\1/p' frontend/mobile/android/app/build.gradle)
           echo "VERSION=$name" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
